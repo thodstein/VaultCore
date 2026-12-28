@@ -1291,25 +1291,21 @@ fn iroh_sync_vault(
             Vec::new(),
         )?;
         if pull.status == 200 {
-            let local = {
-                let mut g = state
-                    .vault
-                    .lock()
-                    .map_err(|_| "блокировка состояния".to_string())?;
-                let vs = g
-                    .as_mut()
-                    .ok_or_else(|| "хранилище не открыто".to_string())?;
-                let local_bytes = vs.vault.to_kdbx_bytes().map_err(err)?.to_vec();
-                if core_rust::crypto::sha256_hex(&local_bytes)
-                    != core_rust::crypto::sha256_hex(&pull.body)
-                {
-                    let st = vs.vault.merge_bytes(&pull.body).map_err(err)?;
-                    vs.vault.save_atomic().map_err(err)?;
-                    merged += st.entries_added as u32 + st.entries_updated as u32;
-                }
-                vs.vault.to_kdbx_bytes().map_err(err)?.to_vec()
-            };
-            let _ = local;
+            let mut g = state
+                .vault
+                .lock()
+                .map_err(|_| "блокировка состояния".to_string())?;
+            let vs = g
+                .as_mut()
+                .ok_or_else(|| "хранилище не открыто".to_string())?;
+            let local_bytes = vs.vault.to_kdbx_bytes().map_err(err)?.to_vec();
+            if core_rust::crypto::sha256_hex(&local_bytes)
+                != core_rust::crypto::sha256_hex(&pull.body)
+            {
+                let st = vs.vault.merge_bytes(&pull.body).map_err(err)?;
+                vs.vault.save_atomic().map_err(err)?;
+                merged += st.entries_added as u32 + st.entries_updated as u32;
+            }
         }
     }
 

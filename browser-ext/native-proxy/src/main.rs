@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
@@ -824,7 +824,7 @@ fn register(extension_id: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::process::Command;
-        let reg_add = |key: &str, manifest: &Path| -> Result<(), String> {
+        let reg_add = |key: &str, manifest: &std::path::Path| -> Result<(), String> {
             let status = Command::new("reg")
                 .args(["add", key, "/ve", "/t", "REG_SZ", "/d"])
                 .arg(manifest)
@@ -848,12 +848,12 @@ fn register(extension_id: &str) -> Result<(), String> {
         ] {
             reg_add(
                 &format!("HKCU\\Software\\{vendor}\\NativeMessagingHosts\\{HOST_NAME}"),
-                Path::new(&chrome_manifest_s),
+                std::path::Path::new(&chrome_manifest_s),
             )?;
         }
         reg_add(
             &format!("HKCU\\Software\\Mozilla\\NativeMessagingHosts\\{HOST_NAME}"),
-            Path::new(&firefox_manifest_s),
+            std::path::Path::new(&firefox_manifest_s),
         )?;
     }
     println!("VaultCore native host зарегистрирован: {HOST_NAME}");

@@ -440,8 +440,9 @@ mod tests {
 
     #[test]
     fn secret_node_id_roundtrip_and_frame_codec() {
-        let a = load_or_create_secret_hex(&std::env::temp_dir().join("vc-iroh-test-id")).unwrap();
-        let b = load_or_create_secret_hex(&std::env::temp_dir().join("vc-iroh-test-id")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let a = load_or_create_secret_hex(dir.path()).unwrap();
+        let b = load_or_create_secret_hex(dir.path()).unwrap();
         assert_eq!(a, b);
         let id = node_id_from_secret(&a).unwrap();
         assert!(!id.is_empty());
