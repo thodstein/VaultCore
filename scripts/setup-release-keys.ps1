@@ -111,7 +111,7 @@ Android Keystore уже существует: $keystorePath
 
 Write-Step "3. Генерация постоянного Android Release Keystore (RSA 4096)"
 $androidStorePass = New-CryptoPassword -Length 32
-$androidKeyPass   = New-CryptoPassword -Length 32
+$androidKeyPass   = $androidStorePass # PKCS12 использует один пароль для store и ключа
 
 if (Test-Path $keystorePath) { Remove-Item $keystorePath -Force }
 

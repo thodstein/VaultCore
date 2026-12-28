@@ -16,11 +16,12 @@ fun semverCode(v: String): Int {
 }
 
 // Подпись release: 4 переменные окружения (совместимо с .github/workflows/release.yml).
-val keystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-val keystorePassword: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-val keyAlias: String? = System.getenv("ANDROID_KEY_ALIAS")
-val keyPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
-val hasReleaseKeystore = keystorePath != null && file(keystorePath).exists()
+// Имена локальных переменных отличаются от свойств SigningConfig, чтобы не было самоприсваивания.
+val envKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val envKeystorePassword: String? = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val envKeyAlias: String? = System.getenv("ANDROID_KEY_ALIAS")
+val envKeyPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseKeystore = envKeystorePath != null && file(envKeystorePath).exists()
 
 android {
     namespace = "com.thodstein.vaultcore"
@@ -41,10 +42,10 @@ android {
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
-                storeFile = file(keystorePath!!)
-                storePassword = keystorePassword
-                keyAlias = keyAlias
-                keyPassword = keyPassword
+                storeFile = file(envKeystorePath!!)
+                storePassword = envKeystorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
             }
         }
     }
