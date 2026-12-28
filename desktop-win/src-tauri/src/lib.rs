@@ -1,9 +1,13 @@
 //! VaultCore Windows Desktop — Tauri 2 backend.
 //! Прямое подключение `core-rust` (KDBX 4.1, merge, OCR-парсер, Медиа-сейф `.vcm`, sync-протокол).
 
+mod bt_rfcomm;
 mod importer;
 mod loopback;
+mod p2p_iroh;
 mod security;
+mod sync_server;
+mod webdav;
 
 use base64::Engine;
 use core_rust::audit::audit_vault as core_audit_vault;
@@ -13,21 +17,27 @@ use core_rust::generator::{
     password_entropy_bits as core_password_entropy_bits, PassphraseLanguage, PassphraseOptions,
     PasswordOptions,
 };
-use core_rust::kdbx::{EntryInput, EntryView, GroupView, HistoryView, Vault, VaultInfo};
+use core_rust::kdbx::{
+    decoy_path_for, EntryInput, EntryView, GroupView, HistoryView, Vault, VaultInfo,
+};
 use core_rust::media_vault::{import_file, MediaKind, MediaVault, StorageStats, VcmMeta};
 use core_rust::ocr_parser::{parse_ocr_text, OcrCandidate};
 use core_rust::schema::*;
+use core_rust::sync_backup::{self, FileWatcher};
 use core_rust::sync_peers::{PeerRegistry, TransportReachability};
 use core_rust::totp::parse_otpauth;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
 struct VaultState {
     vault: Vault,
     path: PathBuf,
+    /// Исходный путь основной базы (для Duress-файла и синхронизации).
+    requested_path: PathBuf,
+    is_decoy: bool,
     #[allow(dead_code)]
     password: Zeroizing<String>,
 }
@@ -37,6 +47,39 @@ struct AppState {
     vault: Mutex<Option<VaultState>>,
     media: Mutex<Option<Arc<MediaVault>>>,
     loopback: Mutex<Option<loopback::LoopbackServer>>,
+    sync_server: Mutex<Option<sync_server::RunningSyncServer>>,
+    bt_server: Mutex<Option<bt_rfcomm::BtRfcommServer>>,
+    file_watcher: Mutex<Option<FileWatcher>>,
+    iroh_node: Mutex<Option<p2p_iroh::RunningIrohNode>>,
+}
+
+/// Каталог данных приложения (`%LOCALAPPDATA%\VaultCore`).
+fn app_data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("VaultCore")
+}
+
+fn default_peers_path() -> PathBuf {
+    app_data_dir().join("trusted_peers.json")
+}
+
+fn bt_secret_hex() -> Result<String, String> {
+    let path = app_data_dir().join("bt-identity.hex");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let s = existing.trim().to_string();
+        if s.len() == 64 && hex::decode(&s).map(|b| b.len() == 32).unwrap_or(false) {
+            return Ok(s);
+        }
+    }
+    let identity = core_rust::sync_bt_frame::BtIdentity::generate().map_err(err)?;
+    let secret = hex::encode(identity.secret_bytes().as_ref());
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(err)?;
+    }
+    std::fs::write(&path, &secret).map_err(err)?;
+    Ok(secret)
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -210,7 +253,21 @@ fn vault_open(
     path: String,
     password: String,
 ) -> CmdResult<VaultInfo> {
-    let vault = Vault::open(&path, &password, None).map_err(err)?;
+    let requested = PathBuf::from(&path);
+    let (vault, opened_path, is_decoy) = match Vault::open(&path, &password, None) {
+        Ok(v) => (v, requested.clone(), false),
+        Err(real_err) => {
+            let decoy = decoy_path_for(&requested);
+            if decoy.is_file() {
+                match Vault::open(&decoy, &password, None) {
+                    Ok(v) => (v, decoy, true),
+                    Err(_) => return Err(err(real_err)),
+                }
+            } else {
+                return Err(err(real_err));
+            }
+        }
+    };
     let info = vault.info();
     let mut guard = state
         .vault
@@ -218,7 +275,9 @@ fn vault_open(
         .map_err(|_| "блокировка состояния".to_string())?;
     *guard = Some(VaultState {
         vault,
-        path: PathBuf::from(&path),
+        path: opened_path,
+        requested_path: requested,
+        is_decoy,
         password: Zeroizing::new(password),
     });
     Ok(info)
@@ -433,7 +492,21 @@ fn quick_unlock_available() -> bool {
 fn quick_unlock(state: tauri::State<'_, AppState>, path: String) -> CmdResult<VaultInfo> {
     security::hello_gate()?;
     let password = security::load_quick_unlock(&path)?;
-    let vault = Vault::open(&path, &password, None).map_err(err)?;
+    let requested = PathBuf::from(&path);
+    let (vault, opened_path, is_decoy) = match Vault::open(&path, &password, None) {
+        Ok(v) => (v, requested.clone(), false),
+        Err(real_err) => {
+            let decoy = decoy_path_for(&requested);
+            if decoy.is_file() {
+                match Vault::open(&decoy, &password, None) {
+                    Ok(v) => (v, decoy, true),
+                    Err(_) => return Err(err(real_err)),
+                }
+            } else {
+                return Err(err(real_err));
+            }
+        }
+    };
     let info = vault.info();
     let mut guard = state
         .vault
@@ -441,7 +514,9 @@ fn quick_unlock(state: tauri::State<'_, AppState>, path: String) -> CmdResult<Va
         .map_err(|_| "блокировка состояния".to_string())?;
     *guard = Some(VaultState {
         vault,
-        path: PathBuf::from(&path),
+        path: opened_path,
+        requested_path: requested,
+        is_decoy,
         password,
     });
     Ok(info)
@@ -475,17 +550,20 @@ fn media_open(state: tauri::State<'_, AppState>, vault_key_hex: String) -> CmdRe
     }
     let mut key = [0u8; 32];
     key.copy_from_slice(&bytes);
-    let base = {
+    let (base, is_decoy) = {
         let guard = state
             .vault
             .lock()
             .map_err(|_| "блокировка состояния".to_string())?;
-        guard
+        let is_decoy = guard.as_ref().map(|vs| vs.is_decoy).unwrap_or(false);
+        let base = guard
             .as_ref()
             .and_then(|vs| vs.path.parent().map(|p| p.to_path_buf()))
-            .unwrap_or_else(|| PathBuf::from("."))
+            .unwrap_or_else(|| PathBuf::from("."));
+        (base, is_decoy)
     };
-    let mv = MediaVault::open_real(&base, key).map_err(err)?;
+    let mv = MediaVault::open_profile(&base, if is_decoy { "decoy" } else { "real" }, key)
+        .map_err(err)?;
     let mut guard = state
         .media
         .lock()
@@ -698,6 +776,609 @@ fn peers_test_plan(
     Ok(out)
 }
 
+// ===================== Duress, синхронизация, бэкапы, FileWatcher, USB =====================
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BtServerInfo {
+    channel: u8,
+    service_uuid: String,
+    secret_fingerprint: String,
+}
+
+#[tauri::command]
+fn vault_is_decoy(state: tauri::State<'_, AppState>) -> bool {
+    state
+        .vault
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|vs| vs.is_decoy))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn vault_create_decoy(state: tauri::State<'_, AppState>, password: String) -> CmdResult<String> {
+    if password.is_empty() {
+        return Err("пароль ложной базы не может быть пустым".into());
+    }
+    let requested = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        let vs = guard
+            .as_ref()
+            .ok_or_else(|| "хранилище не открыто".to_string())?;
+        if vs.is_decoy {
+            return Err("нельзя создать ложную базу из ложной базы".into());
+        }
+        vs.requested_path.clone()
+    };
+    let decoy_path = decoy_path_for(&requested);
+    let vault = Vault::create(
+        &decoy_path,
+        &password,
+        None,
+        core_rust::kdbx::CipherChoice::Aes256Cbc,
+        Default::default(),
+    )
+    .map_err(err)?;
+    vault.save_atomic().map_err(err)?;
+    Ok(decoy_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn vault_remove_decoy(state: tauri::State<'_, AppState>) -> CmdResult<bool> {
+    let requested = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        guard
+            .as_ref()
+            .map(|vs| vs.requested_path.clone())
+            .ok_or_else(|| "хранилище не открыто".to_string())?
+    };
+    let decoy = decoy_path_for(&requested);
+    if decoy.is_file() {
+        std::fs::remove_file(&decoy).map_err(err)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn default_peers_path_cmd() -> String {
+    default_peers_path().to_string_lossy().to_string()
+}
+
+#[tauri::command]
+fn sync_server_start(
+    state: tauri::State<'_, AppState>,
+    port: Option<u16>,
+) -> CmdResult<sync_server::SyncServerInfo> {
+    let mut guard = state
+        .sync_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    if let Some(running) = guard.as_ref() {
+        return Ok(running.state_summary());
+    }
+    let base_dir = {
+        let v = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        v.as_ref()
+            .and_then(|vs| vs.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app_data_dir().join("vaults"))
+    };
+    let device_id = device_id();
+    let device_name = format!(
+        "{} (VaultCore)",
+        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
+    );
+    let cfg = sync_server::SyncServerConfig {
+        store_root: base_dir.clone(),
+        media_base: base_dir,
+        peers_path: default_peers_path(),
+        identity_dir: app_data_dir().join("sync-identity"),
+        device_id,
+        device_name,
+        port: port.unwrap_or(core_rust::sync_peers::DEFAULT_LAN_PORT),
+        advertise_mdns: true,
+    };
+    let running = sync_server::start_sync_server(cfg)?;
+    let info = running.state_summary();
+    *guard = Some(running);
+    Ok(info)
+}
+
+fn device_id() -> String {
+    let path = app_data_dir().join("device-id.txt");
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        let t = s.trim().to_string();
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    let id = format!(
+        "win-{}-{}",
+        std::env::var("COMPUTERNAME")
+            .unwrap_or_else(|_| "pc".into())
+            .to_lowercase(),
+        uuid::Uuid::new_v4().simple()
+    );
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, &id);
+    id
+}
+
+#[tauri::command]
+fn sync_server_stop(state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    let mut guard = state
+        .sync_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_server_status(
+    state: tauri::State<'_, AppState>,
+) -> CmdResult<Option<sync_server::SyncServerInfo>> {
+    let guard = state
+        .sync_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    Ok(guard.as_ref().map(|r| r.state_summary()))
+}
+
+#[tauri::command]
+fn sync_pairing_qr(
+    state: tauri::State<'_, AppState>,
+    vault_uuid: String,
+    vpn_host: Option<String>,
+) -> CmdResult<sync_server::PairingInfo> {
+    let guard = state
+        .sync_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    let running = guard
+        .as_ref()
+        .ok_or_else(|| "сервер синхронизации не запущен".to_string())?;
+    Ok(running.issue_pairing(&vault_uuid, vpn_host.as_deref()))
+}
+
+#[tauri::command]
+fn webdav_sync_vault(
+    state: tauri::State<'_, AppState>,
+    url: String,
+    username: Option<String>,
+    password: Option<String>,
+    remote_rel: Option<String>,
+) -> CmdResult<webdav::WebDavVaultOutcome> {
+    let (vault_path, master_pw) = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        let vs = guard
+            .as_ref()
+            .ok_or_else(|| "хранилище не открыто".to_string())?;
+        (vs.path.clone(), vs.password.clone())
+    };
+    let client = webdav::WebDavClient::new(&url, username.as_deref(), password.as_deref());
+    let rel = remote_rel
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "vaults/vault.kdbx".to_string());
+    webdav::sync_vault_file(&client, &vault_path, &rel, &master_pw)
+}
+
+#[tauri::command]
+fn webdav_sync_media(
+    state: tauri::State<'_, AppState>,
+    url: String,
+    username: Option<String>,
+    password: Option<String>,
+    remote_dir: Option<String>,
+) -> CmdResult<webdav::WebDavMediaOutcome> {
+    let media_base = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        guard
+            .as_ref()
+            .and_then(|vs| vs.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app_data_dir().join("vaults"))
+    };
+    let client = webdav::WebDavClient::new(&url, username.as_deref(), password.as_deref());
+    let dir = remote_dir
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "media".to_string());
+    webdav::sync_media_dir(&client, &media_base, &dir)
+}
+
+#[tauri::command]
+fn bt_server_start(
+    state: tauri::State<'_, AppState>,
+    expected_client_fp: String,
+) -> CmdResult<BtServerInfo> {
+    let mut guard = state
+        .bt_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    if let Some(s) = guard.as_ref() {
+        let secret = bt_secret_hex()?;
+        let identity = core_rust::sync_bt_frame::BtIdentity::from_secret_bytes(
+            <[u8; 32]>::try_from(hex::decode(&secret).map_err(err)?.as_slice()).map_err(err)?,
+        );
+        return Ok(BtServerInfo {
+            channel: s.channel,
+            service_uuid: core_rust::sync_peers::BT_SPP_SERVICE_UUID.to_string(),
+            secret_fingerprint: identity.cert_sha256(),
+        });
+    }
+    let base_dir = {
+        let v = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        v.as_ref()
+            .and_then(|vs| vs.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app_data_dir().join("vaults"))
+    };
+    let secret_hex = bt_secret_hex()?;
+    let cfg = bt_rfcomm::BtServerConfig {
+        identity_secret_hex: secret_hex.clone(),
+        expected_client_fp,
+        store_root: base_dir.clone(),
+        media_base: base_dir,
+        service_name: "VaultCoreSync".into(),
+    };
+    let server = bt_rfcomm::start_bt_rfcomm_server(cfg)?;
+    let identity = core_rust::sync_bt_frame::BtIdentity::from_secret_bytes(
+        <[u8; 32]>::try_from(hex::decode(&secret_hex).map_err(err)?.as_slice()).map_err(err)?,
+    );
+    let info = BtServerInfo {
+        channel: server.channel,
+        service_uuid: core_rust::sync_peers::BT_SPP_SERVICE_UUID.to_string(),
+        secret_fingerprint: identity.cert_sha256(),
+    };
+    *guard = Some(server);
+    Ok(info)
+}
+
+#[tauri::command]
+fn bt_server_stop(state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    let mut guard = state
+        .bt_server
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn bt_client_sync(
+    state: tauri::State<'_, AppState>,
+    mac: String,
+    expected_peer_fp: String,
+    remote_vault: Option<String>,
+) -> CmdResult<String> {
+    let vault_name = remote_vault
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "vault.kdbx".to_string());
+    let secret_hex = bt_secret_hex()?;
+    #[cfg(windows)]
+    {
+        let client = bt_rfcomm::BtRfcommClient::connect(&mac)?;
+        let mut session = client.handshake(&secret_hex, &expected_peer_fp)?;
+        let status = session.status(&vault_name).map_err(err)?;
+        let (_etag, remote_bytes) = session.pull(&vault_name).map_err(err)?;
+        let (local_bytes, password) = {
+            let mut guard = state
+                .vault
+                .lock()
+                .map_err(|_| "блокировка состояния".to_string())?;
+            let vs = guard
+                .as_mut()
+                .ok_or_else(|| "хранилище не открыто".to_string())?;
+            vs.vault.merge_bytes(&remote_bytes).map_err(err)?;
+            vs.vault.save_atomic().map_err(err)?;
+            (
+                vs.vault.to_kdbx_bytes().map_err(err)?.to_vec(),
+                vs.password.to_string(),
+            )
+        };
+        let _ = password;
+        let mut etag = status.etag_sha256;
+        for _ in 0..3 {
+            match session
+                .push(&vault_name, &etag, &local_bytes)
+                .map_err(err)?
+            {
+                core_rust::sync_bt_session::BtPushOutcome::Ok { new_etag } => {
+                    return Ok(serde_json::json!({
+                        "ok": true,
+                        "vault": vault_name,
+                        "new_etag": new_etag
+                    })
+                    .to_string());
+                }
+                core_rust::sync_bt_session::BtPushOutcome::Conflict { current_etag } => {
+                    let (_e, latest) = session.pull(&vault_name).map_err(err)?;
+                    {
+                        let mut guard = state
+                            .vault
+                            .lock()
+                            .map_err(|_| "блокировка состояния".to_string())?;
+                        let vs = guard
+                            .as_mut()
+                            .ok_or_else(|| "хранилище не открыто".to_string())?;
+                        vs.vault.merge_bytes(&latest).map_err(err)?;
+                        vs.vault.save_atomic().map_err(err)?;
+                    }
+                    etag = current_etag;
+                }
+            }
+        }
+        Err("Bluetooth: не удалось разрешить конфликт push".into())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state, mac, expected_peer_fp, secret_hex);
+        Err("Bluetooth RFCOMM доступен только на Windows".into())
+    }
+}
+
+#[tauri::command]
+fn backup_now(
+    state: tauri::State<'_, AppState>,
+    target_dir: String,
+    max_copies: Option<usize>,
+) -> CmdResult<sync_backup::BackupReport> {
+    let (vault_path, media_base) = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        let vs = guard
+            .as_ref()
+            .ok_or_else(|| "хранилище не открыто".to_string())?;
+        (
+            vs.path.clone(),
+            vs.path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from(".")),
+        )
+    };
+    sync_backup::backup_all(
+        &vault_path,
+        &media_base,
+        Path::new(&target_dir),
+        max_copies.unwrap_or(10),
+    )
+    .map_err(err)
+}
+
+#[tauri::command]
+fn adb_reverse_enable(serial: Option<String>) -> CmdResult<String> {
+    sync_backup::enable_adb_reverse(serial.as_deref()).map_err(err)
+}
+
+#[tauri::command]
+fn file_watcher_poll(state: tauri::State<'_, AppState>, folder: String) -> CmdResult<Vec<String>> {
+    let mut guard = state
+        .file_watcher
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    let need_new = guard
+        .as_ref()
+        .map(|w| w.folder() != Path::new(&folder))
+        .unwrap_or(true);
+    if need_new {
+        *guard = Some(FileWatcher::new(&folder));
+    }
+    guard
+        .as_mut()
+        .ok_or_else(|| "FileWatcher не инициализирован".to_string())?
+        .poll()
+        .map_err(err)
+}
+
+// ===================== P2P QUIC (iroh) =====================
+
+#[tauri::command]
+fn iroh_node_info(state: tauri::State<'_, AppState>) -> CmdResult<p2p_iroh::IrohNodeInfo> {
+    if let Ok(guard) = state.iroh_node.lock() {
+        if let Some(node) = guard.as_ref() {
+            return Ok(node.info());
+        }
+    }
+    let secret = p2p_iroh::load_or_create_secret_hex(&app_data_dir())?;
+    let node_id = p2p_iroh::node_id_from_secret(&secret)?;
+    Ok(p2p_iroh::IrohNodeInfo {
+        running: false,
+        node_id,
+    })
+}
+
+#[tauri::command]
+fn iroh_node_start(state: tauri::State<'_, AppState>) -> CmdResult<p2p_iroh::IrohNodeInfo> {
+    let mut guard = state
+        .iroh_node
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    if let Some(node) = guard.as_ref() {
+        return Ok(node.info());
+    }
+    let base_dir = {
+        let v = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        v.as_ref()
+            .and_then(|vs| vs.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app_data_dir().join("vaults"))
+    };
+    let secret = p2p_iroh::load_or_create_secret_hex(&app_data_dir())?;
+    let node = p2p_iroh::start_iroh_node(secret, base_dir.clone(), base_dir, default_peers_path())?;
+    let info = node.info();
+    *guard = Some(node);
+    Ok(info)
+}
+
+#[tauri::command]
+fn iroh_node_stop(state: tauri::State<'_, AppState>) -> CmdResult<()> {
+    let mut guard = state
+        .iroh_node
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
+fn iroh_sync_vault(
+    state: tauri::State<'_, AppState>,
+    peer_node_id: String,
+    remote_vault: Option<String>,
+) -> CmdResult<String> {
+    let vault_name = remote_vault
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "vault.kdbx".to_string());
+    if vault_name.contains('/') || vault_name.contains('\\') || vault_name.contains("..") {
+        return Err("недопустимое имя базы".into());
+    }
+    let secret = p2p_iroh::load_or_create_secret_hex(&app_data_dir())?;
+    let client = p2p_iroh::IrohClient::connect(&secret, &peer_node_id)?;
+    let mut merged = 0u32;
+
+    let status = client.request(
+        "GET",
+        &format!("/api/v1/status?vault={vault_name}"),
+        BTreeMap::new(),
+        Vec::new(),
+    )?;
+    let mut etag = if status.status == 200 {
+        let j: serde_json::Value = serde_json::from_slice(&status.body).map_err(err)?;
+        j.get("etag_sha256")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    } else if status.status == 404 {
+        "new".to_string()
+    } else {
+        return Err(format!(
+            "iroh status HTTP {}: {}",
+            status.status,
+            String::from_utf8_lossy(&status.body)
+        ));
+    };
+
+    if etag != "new" {
+        let pull = client.request(
+            "GET",
+            &format!("/api/v1/pull?vault={vault_name}"),
+            BTreeMap::new(),
+            Vec::new(),
+        )?;
+        if pull.status == 200 {
+            let local = {
+                let mut g = state
+                    .vault
+                    .lock()
+                    .map_err(|_| "блокировка состояния".to_string())?;
+                let vs = g
+                    .as_mut()
+                    .ok_or_else(|| "хранилище не открыто".to_string())?;
+                let local_bytes = vs.vault.to_kdbx_bytes().map_err(err)?.to_vec();
+                if core_rust::crypto::sha256_hex(&local_bytes)
+                    != core_rust::crypto::sha256_hex(&pull.body)
+                {
+                    let st = vs.vault.merge_bytes(&pull.body).map_err(err)?;
+                    vs.vault.save_atomic().map_err(err)?;
+                    merged += st.entries_added as u32 + st.entries_updated as u32;
+                }
+                vs.vault.to_kdbx_bytes().map_err(err)?.to_vec()
+            };
+            let _ = local;
+        }
+    }
+
+    for _ in 0..4 {
+        let local = {
+            let g = state
+                .vault
+                .lock()
+                .map_err(|_| "блокировка состояния".to_string())?;
+            let vs = g
+                .as_ref()
+                .ok_or_else(|| "хранилище не открыто".to_string())?;
+            vs.vault.to_kdbx_bytes().map_err(err)?.to_vec()
+        };
+        let mut headers = BTreeMap::new();
+        headers.insert("If-Match".to_string(), etag.clone());
+        let push = client.request(
+            "POST",
+            &format!("/api/v1/push?vault={vault_name}"),
+            headers,
+            local,
+        )?;
+        if push.status == 200 {
+            let j: serde_json::Value = serde_json::from_slice(&push.body).unwrap_or_default();
+            return Ok(serde_json::json!({
+                "ok": true,
+                "transport": "p2p_quic_iroh",
+                "vault": vault_name,
+                "merged_entries": merged,
+                "new_etag": j.get("new_etag").and_then(|v| v.as_str()).unwrap_or(""),
+            })
+            .to_string());
+        }
+        if push.status != 409 {
+            return Err(format!(
+                "iroh push HTTP {}: {}",
+                push.status,
+                String::from_utf8_lossy(&push.body)
+            ));
+        }
+        let conflict: serde_json::Value = serde_json::from_slice(&push.body).unwrap_or_default();
+        etag = conflict
+            .get("current_etag")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let pull = client.request(
+            "GET",
+            &format!("/api/v1/pull?vault={vault_name}"),
+            BTreeMap::new(),
+            Vec::new(),
+        )?;
+        if pull.status != 200 {
+            return Err(format!("iroh pull после 409: HTTP {}", pull.status));
+        }
+        let mut g = state
+            .vault
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        let vs = g
+            .as_mut()
+            .ok_or_else(|| "хранилище не открыто".to_string())?;
+        let st = vs.vault.merge_bytes(&pull.body).map_err(err)?;
+        vs.vault.save_atomic().map_err(err)?;
+        merged += st.entries_added as u32 + st.entries_updated as u32;
+    }
+    Err("iroh: не удалось разрешить конфликт за 4 попытки".into())
+}
+
 /// Запуск приложения Tauri.
 pub fn run() {
     tauri::Builder::default()
@@ -741,7 +1422,27 @@ pub fn run() {
             media_remove,
             peers_load,
             peers_save,
-            peers_test_plan
+            peers_test_plan,
+            vault_is_decoy,
+            vault_create_decoy,
+            vault_remove_decoy,
+            default_peers_path_cmd,
+            sync_server_start,
+            sync_server_stop,
+            sync_server_status,
+            sync_pairing_qr,
+            webdav_sync_vault,
+            webdav_sync_media,
+            bt_server_start,
+            bt_server_stop,
+            bt_client_sync,
+            backup_now,
+            adb_reverse_enable,
+            file_watcher_poll,
+            iroh_node_info,
+            iroh_node_start,
+            iroh_node_stop,
+            iroh_sync_vault
         ])
         .run(tauri::generate_context!())
         .expect("ошибка запуска VaultCore");

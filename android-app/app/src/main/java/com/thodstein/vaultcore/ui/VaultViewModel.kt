@@ -22,7 +22,6 @@ import uniffi.core_rust.FfiEntry
 import uniffi.core_rust.FfiMediaMeta
 import uniffi.core_rust.FfiVaultInfo
 import java.io.File
-import java.util.UUID
 
 class VaultViewModel(
     application: Application,
@@ -189,10 +188,15 @@ class VaultViewModel(
         _pendingMediaUris.value = uris
     }
 
-    /** Импорт файла из content:// или file:// в Медиа-сейф: приватный кэш → шифрование → удаление кэша. */
+    /**
+     * Импорт фото/видео из content:// в Медиа-сейф (Zero-Trace):
+     * фото перекодируется в WebP без EXIF/GPS (в RAM), видео шифруется потоково в `.vcm`.
+     * При deleteOriginal=true оригинал удаляется из галереи после успешного шифрования.
+     */
     fun importMediaUri(
         uri: Uri,
         kind: String,
+        deleteOriginal: Boolean = false,
         onDone: (Boolean) -> Unit = {},
     ) {
         val app = getApplication<Application>()
@@ -202,20 +206,29 @@ class VaultViewModel(
                 val result =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val tmp = File(app.cacheDir, "media_import_${UUID.randomUUID()}.tmp")
-                            app.contentResolver.openInputStream(uri)?.use { input ->
-                                tmp.outputStream().use { output -> input.copyTo(output) }
-                            } ?: error("Не удалось открыть файл")
-                            val id = UUID.randomUUID().toString()
-                            val meta = VaultRepository.mediaEncryptFile(app, id, kind, tmp.absolutePath).getOrThrow()
-                            tmp.delete()
-                            meta
+                            val res =
+                                com.thodstein.vaultcore.media.MediaImporter
+                                    .importUri(app, uri, kind)
+                            var deleted = false
+                            if (deleteOriginal) {
+                                deleted =
+                                    com.thodstein.vaultcore.media.MediaImporter
+                                        .deleteOriginalDirect(app, uri)
+                            }
+                            res to deleted
                         }
                     }
                 result.fold(
-                    onSuccess = {
-                        notify("Файл зашифрован в Медиа-сейф (${it.originalSize} байт)")
-                        Unit
+                    onSuccess = { (res, deleted) ->
+                        val meta = res.meta
+                        val cleanNote = if (kind == "photo") ", EXIF/GPS очищены (WebP)" else ""
+                        val delNote =
+                            when {
+                                !deleteOriginal -> ""
+                                deleted -> ", оригинал удалён из галереи"
+                                else -> ", оригинал не удалён (нужно подтверждение MediaStore)"
+                            }
+                        notify("Зашифровано в Медиа-сейф: ${meta.originalSize} байт$cleanNote$delNote")
                         refreshMedia()
                         onDone(true)
                     },

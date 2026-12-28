@@ -733,6 +733,18 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_core_rust_checksum_func_bt_encode_hello(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_bt_fingerprint(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_bt_generate_identity(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_bt_initiator_channel(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_bt_public_key(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_bt_responder_accept(
+    ): Int
     external fun uniffi_core_rust_checksum_func_media_clear_previews(
     ): Int
     external fun uniffi_core_rust_checksum_func_media_encrypt_bytes(
@@ -751,7 +763,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_media_storage_stats_json(
     ): Int
+    external fun uniffi_core_rust_checksum_func_media_writer_start(
+    ): Int
     external fun uniffi_core_rust_checksum_func_totp_code(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_ffibtchannel_open(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_ffibtchannel_seal(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_ffimediawriter_append(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_ffimediawriter_finish(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_audit_json(
     ): Int
@@ -759,15 +781,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_core_version(
     ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_create_decoy_vault(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_create_entry(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_create_entry_with_fields(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_create_vault(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_delete_entry(
     ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_export_bytes(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_generate_passphrase(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_generate_password(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_is_decoy(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_is_open(
     ): Int
@@ -775,11 +805,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_list_groups(
     ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_merge_bytes(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_merge_from_file(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_open_vault(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_parse_ocr(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_remove_decoy_vault(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_save(
     ): Int
@@ -816,6 +850,22 @@ internal object UniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_core_rust_fn_clone_ffibtchannel(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_core_rust_fn_free_ffibtchannel(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_method_ffibtchannel_open(`ptr`: Long,`blob`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_ffibtchannel_seal(`ptr`: Long,`opcode`: Byte,`seq`: Int,`payload`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_clone_ffimediawriter(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_core_rust_fn_free_ffimediawriter(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_method_ffimediawriter_append(`ptr`: Long,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_method_ffimediawriter_finish(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_clone_vaultcoreengine(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_core_rust_fn_free_vaultcoreengine(`handle`: Long,uniffi_out_err: Pointer, 
@@ -828,21 +878,31 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_core_version(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_create_decoy_vault(`ptr`: Long,`decoyPassword`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_create_entry(`ptr`: Long,`title`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`url`: RustBuffer.ByValue,`notes`: RustBuffer.ByValue,`entryType`: RustBuffer.ByValue,`groupPath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_create_entry_with_fields(`ptr`: Long,`fields`: RustBuffer.ByValue,`entryType`: RustBuffer.ByValue,`groupPath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_create_vault(`ptr`: Long,`path`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`keyfile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_delete_entry(`ptr`: Long,`uuid`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_export_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_generate_passphrase(`ptr`: Long,`words`: Int,`russian`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_generate_password(`ptr`: Long,`length`: Int,`symbols`: Byte,`digits`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_is_decoy(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_is_open(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_list_entries(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_list_groups(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_merge_bytes(`ptr`: Long,`otherKdbx`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_merge_from_file(`ptr`: Long,`path`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -850,6 +910,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_parse_ocr(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_remove_decoy_vault(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_save(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_search(`ptr`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -862,24 +924,38 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_vault_info(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_clear_previews(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_bt_encode_hello(`publicKey`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_bt_fingerprint(`publicKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_bt_generate_identity(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_bt_initiator_channel(`secretHex`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`expectedPeerFp`: RustBuffer.ByValue,`replyBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_core_rust_fn_func_bt_public_key(`secretHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_bt_responder_accept(`secretHex`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`expectedPeerFp`: RustBuffer.ByValue,`helloBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_clear_previews(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
-    external fun uniffi_core_rust_fn_func_media_encrypt_bytes(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_encrypt_bytes(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_encrypt_file(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`sourcePath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_encrypt_file(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`sourcePath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_get_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_get_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_list(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_list(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_put_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`webpBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_put_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`webpBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_core_rust_fn_func_media_read_range(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`offset`: Long,`len`: Int,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_read_range(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`offset`: Long,`len`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_core_rust_fn_func_media_remove(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_remove(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_core_rust_fn_func_media_storage_stats_json(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_core_rust_fn_func_media_storage_stats_json(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_writer_start(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_core_rust_fn_func_totp_code(`otpauthUri`: RustBuffer.ByValue,`unixTime`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_core_rust_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
@@ -1001,34 +1077,67 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_core_rust_checksum_func_media_clear_previews() and 0xFFFF) != 35725) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_encode_hello() and 0xFFFF) != 48013) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_bytes() and 0xFFFF) != 5056) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_fingerprint() and 0xFFFF) != 11938) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_file() and 0xFFFF) != 1391) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_generate_identity() and 0xFFFF) != 11848) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_get_preview() and 0xFFFF) != 55118) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_initiator_channel() and 0xFFFF) != 60472) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_list() and 0xFFFF) != 31398) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_public_key() and 0xFFFF) != 10304) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_put_preview() and 0xFFFF) != 1039) {
+    if ((lib.uniffi_core_rust_checksum_func_bt_responder_accept() and 0xFFFF) != 25655) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_read_range() and 0xFFFF) != 24426) {
+    if ((lib.uniffi_core_rust_checksum_func_media_clear_previews() and 0xFFFF) != 28805) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_remove() and 0xFFFF) != 7434) {
+    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_bytes() and 0xFFFF) != 13822) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_func_media_storage_stats_json() and 0xFFFF) != 49739) {
+    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_file() and 0xFFFF) != 3735) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_get_preview() and 0xFFFF) != 25070) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_list() and 0xFFFF) != 15950) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_put_preview() and 0xFFFF) != 60238) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_read_range() and 0xFFFF) != 47808) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_remove() and 0xFFFF) != 31922) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_storage_stats_json() and 0xFFFF) != 63287) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_writer_start() and 0xFFFF) != 44561) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_func_totp_code() and 0xFFFF) != 49479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_ffibtchannel_open() and 0xFFFF) != 45151) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_ffibtchannel_seal() and 0xFFFF) != 62877) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_ffimediawriter_append() and 0xFFFF) != 47922) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_ffimediawriter_finish() and 0xFFFF) != 4645) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_audit_json() and 0xFFFF) != 59491) {
@@ -1040,7 +1149,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_core_version() and 0xFFFF) != 36827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_create_decoy_vault() and 0xFFFF) != 6204) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_create_entry() and 0xFFFF) != 24826) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_create_entry_with_fields() and 0xFFFF) != 36852) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_create_vault() and 0xFFFF) != 1315) {
@@ -1049,10 +1164,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_delete_entry() and 0xFFFF) != 54602) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_export_bytes() and 0xFFFF) != 41117) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_generate_passphrase() and 0xFFFF) != 17573) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_generate_password() and 0xFFFF) != 58529) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_is_decoy() and 0xFFFF) != 52842) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_is_open() and 0xFFFF) != 42169) {
@@ -1064,13 +1185,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_list_groups() and 0xFFFF) != 36277) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_merge_bytes() and 0xFFFF) != 57088) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_merge_from_file() and 0xFFFF) != 43769) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_open_vault() and 0xFFFF) != 11944) {
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_open_vault() and 0xFFFF) != 13467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_parse_ocr() and 0xFFFF) != 56140) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_remove_decoy_vault() and 0xFFFF) != 39581) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_save() and 0xFFFF) != 23507) {
@@ -1249,6 +1376,33 @@ private class JavaLangRefCleanable(
     val cleanable: java.lang.ref.Cleaner.Cleanable
 ) : UniffiCleaner.Cleanable {
     override fun clean() = cleanable.clean()
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterUByte: FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte {
+        return value.toUByte()
+    }
+
+    fun lift(value: Int): UByte {
+        return value.toUByte()
+    }
+
+    override fun read(buf: ByteBuffer): UByte {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: UByte): Byte {
+        return value.toByte()
+    }
+
+    override fun allocationSize(value: UByte) = 1UL
+
+    override fun write(value: UByte, buf: ByteBuffer) {
+        buf.put(value.toByte())
+    }
 }
 
 /**
@@ -1493,6 +1647,600 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 
 /**
+ * Зашифрованный E2E-канал поверх RFCOMM (обёртка над `BtSecureChannel`).
+ */
+public interface FfiBtChannelInterface {
+    
+    /**
+     * Расшифровать и проверить конверт `VCE1`; возвращает VCBT-кадр.
+     */
+    fun `open`(`blob`: kotlin.ByteArray): FfiBtFrame
+    
+    /**
+     * Зашифровать VCBT-кадр в конверт `VCE1` (далее 4-байтный BE префикс длины + конверт).
+     */
+    fun `seal`(`opcode`: kotlin.UByte, `seq`: kotlin.UInt, `payload`: kotlin.ByteArray): kotlin.ByteArray
+    
+    companion object
+}
+
+/**
+ * Зашифрованный E2E-канал поверх RFCOMM (обёртка над `BtSecureChannel`).
+ */
+open class FfiBtChannel: Disposable, AutoCloseable, FfiBtChannelInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_core_rust_fn_free_ffibtchannel(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_core_rust_fn_clone_ffibtchannel(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Расшифровать и проверить конверт `VCE1`; возвращает VCBT-кадр.
+     */
+    @Throws(FfiException::class)override fun `open`(`blob`: kotlin.ByteArray): FfiBtFrame {
+            return FfiConverterTypeFfiBtFrame.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_ffibtchannel_open(
+        it,
+        
+        FfiConverterByteArray.lower(`blob`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Зашифровать VCBT-кадр в конверт `VCE1` (далее 4-байтный BE префикс длины + конверт).
+     */
+    @Throws(FfiException::class)override fun `seal`(`opcode`: kotlin.UByte, `seq`: kotlin.UInt, `payload`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_ffibtchannel_seal(
+        it,
+        
+        FfiConverterUByte.lower(`opcode`),
+        FfiConverterUInt.lower(`seq`),
+        FfiConverterByteArray.lower(`payload`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiBtChannel: FfiConverter<FfiBtChannel, Long> {
+    override fun lower(value: FfiBtChannel): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): FfiBtChannel {
+        return FfiBtChannel(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): FfiBtChannel {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: FfiBtChannel) = 8UL
+
+    override fun write(value: FfiBtChannel, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Потоковый писатель `.vcm` для защищённой камеры/видеозаписи (UniFFI Object).
+ */
+public interface FfiMediaWriterInterface {
+    
+    /**
+     * Добавить порцию открытых данных (кадр/пакет видео) — шифруется чанками по 1 МиБ.
+     */
+    fun `append`(`data`: kotlin.ByteArray)
+    
+    /**
+     * Завершить запись, опубликовать `.vcm` и вернуть метаданные.
+     */
+    fun `finish`(): FfiMediaMeta
+    
+    companion object
+}
+
+/**
+ * Потоковый писатель `.vcm` для защищённой камеры/видеозаписи (UniFFI Object).
+ */
+open class FfiMediaWriter: Disposable, AutoCloseable, FfiMediaWriterInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_core_rust_fn_free_ffimediawriter(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_core_rust_fn_clone_ffimediawriter(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Добавить порцию открытых данных (кадр/пакет видео) — шифруется чанками по 1 МиБ.
+     */
+    @Throws(FfiException::class)override fun `append`(`data`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_ffimediawriter_append(
+        it,
+        
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Завершить запись, опубликовать `.vcm` и вернуть метаданные.
+     */
+    @Throws(FfiException::class)override fun `finish`(): FfiMediaMeta {
+            return FfiConverterTypeFfiMediaMeta.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_ffimediawriter_finish(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMediaWriter: FfiConverter<FfiMediaWriter, Long> {
+    override fun lower(value: FfiMediaWriter): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): FfiMediaWriter {
+        return FfiMediaWriter(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): FfiMediaWriter {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: FfiMediaWriter) = 8UL
+
+    override fun write(value: FfiMediaWriter, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * Главный объект ядра для UniFFI.
  */
 public interface VaultCoreEngineInterface {
@@ -1513,9 +2261,20 @@ public interface VaultCoreEngineInterface {
     fun `coreVersion`(): kotlin.String
     
     /**
+     * Создать ложную базу `vault-decoy.kdbx` рядом с основной (для Duress Password).
+     * Возвращает путь к созданному файлу.
+     */
+    fun `createDecoyVault`(`decoyPassword`: kotlin.String): kotlin.String
+    
+    /**
      * Создать запись; возвращает UUID.
      */
     fun `createEntry`(`title`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `url`: kotlin.String, `notes`: kotlin.String, `entryType`: kotlin.String?, `groupPath`: List<kotlin.String>): kotlin.String
+    
+    /**
+     * Создать запись с произвольным набором полей `KDBX_SCHEMA` (карты, документы, passkeys).
+     */
+    fun `createEntryWithFields`(`fields`: Map<kotlin.String, kotlin.String>, `entryType`: kotlin.String?, `groupPath`: List<kotlin.String>): kotlin.String
     
     /**
      * Создать новую базу и сохранить её на диск.
@@ -1528,6 +2287,11 @@ public interface VaultCoreEngineInterface {
     fun `deleteEntry`(`uuid`: kotlin.String)
     
     /**
+     * Получить текущую базу в виде KDBX-байтов (для push без чтения файла в Kotlin).
+     */
+    fun `exportBytes`(): kotlin.ByteArray
+    
+    /**
      * Генератор Diceware-пассфраз (RU/EN).
      */
     fun `generatePassphrase`(`words`: kotlin.UInt, `russian`: kotlin.Boolean): kotlin.String
@@ -1536,6 +2300,11 @@ public interface VaultCoreEngineInterface {
      * Генератор паролей.
      */
     fun `generatePassword`(`length`: kotlin.UInt, `symbols`: kotlin.Boolean, `digits`: kotlin.Boolean): kotlin.String
+    
+    /**
+     * Открыта ли ложная (Duress) база.
+     */
+    fun `isDecoy`(): kotlin.Boolean
     
     fun `isOpen`(): kotlin.Boolean
     
@@ -1547,12 +2316,19 @@ public interface VaultCoreEngineInterface {
     fun `listGroups`(): List<FfiGroup>
     
     /**
+     * Слить другую KDBX-базу из байтов в открытую (pull/409 → merge), затем атомарно сохранить.
+     */
+    fun `mergeBytes`(`otherKdbx`: kotlin.ByteArray): FfiMergeStats
+    
+    /**
      * Слить другую KDBX-базу в открытую и сохранить.
      */
     fun `mergeFromFile`(`path`: kotlin.String, `password`: kotlin.String): FfiMergeStats
     
     /**
-     * Открыть существующую базу.
+     * Открыть существующую базу. Если пароль не подходит к основной базе,
+     * проверяется ложная (Duress) база `<name>-decoy.kdbx` рядом: её пароль открывает
+     * изолированное хранилище, а реальный `media-vault/` остаётся скрыт (`is_decoy=true`).
      */
     fun `openVault`(`path`: kotlin.String, `password`: kotlin.String, `keyfile`: kotlin.String?)
     
@@ -1560,6 +2336,11 @@ public interface VaultCoreEngineInterface {
      * Семантический разбор OCR-текста.
      */
     fun `parseOcr`(`text`: kotlin.String): List<FfiOcrCandidate>
+    
+    /**
+     * Удалить ложную базу (если она есть).
+     */
+    fun `removeDecoyVault`(): kotlin.Boolean
     
     /**
      * Атомарно сохранить базу.
@@ -1758,6 +2539,25 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
 
     
     /**
+     * Создать ложную базу `vault-decoy.kdbx` рядом с основной (для Duress Password).
+     * Возвращает путь к созданному файлу.
+     */
+    @Throws(FfiException::class)override fun `createDecoyVault`(`decoyPassword`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_create_decoy_vault(
+        it,
+        
+        FfiConverterString.lower(`decoyPassword`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Создать запись; возвращает UUID.
      */
     @Throws(FfiException::class)override fun `createEntry`(`title`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `url`: kotlin.String, `notes`: kotlin.String, `entryType`: kotlin.String?, `groupPath`: List<kotlin.String>): kotlin.String {
@@ -1772,6 +2572,26 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
         FfiConverterString.lower(`password`),
         FfiConverterString.lower(`url`),
         FfiConverterString.lower(`notes`),
+        FfiConverterOptionalString.lower(`entryType`),
+        FfiConverterSequenceString.lower(`groupPath`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Создать запись с произвольным набором полей `KDBX_SCHEMA` (карты, документы, passkeys).
+     */
+    @Throws(FfiException::class)override fun `createEntryWithFields`(`fields`: Map<kotlin.String, kotlin.String>, `entryType`: kotlin.String?, `groupPath`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_create_entry_with_fields(
+        it,
+        
+        FfiConverterMapStringString.lower(`fields`),
         FfiConverterOptionalString.lower(`entryType`),
         FfiConverterSequenceString.lower(`groupPath`),_status)
 }
@@ -1818,6 +2638,23 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
 
     
     /**
+     * Получить текущую базу в виде KDBX-байтов (для push без чтения файла в Kotlin).
+     */
+    @Throws(FfiException::class)override fun `exportBytes`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_export_bytes(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Генератор Diceware-пассфраз (RU/EN).
      */
     @Throws(FfiException::class)override fun `generatePassphrase`(`words`: kotlin.UInt, `russian`: kotlin.Boolean): kotlin.String {
@@ -1849,6 +2686,22 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
         FfiConverterUInt.lower(`length`),
         FfiConverterBoolean.lower(`symbols`),
         FfiConverterBoolean.lower(`digits`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Открыта ли ложная (Duress) база.
+     */override fun `isDecoy`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_is_decoy(
+        it,
+        _status)
 }
     }
     )
@@ -1901,6 +2754,24 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
 
     
     /**
+     * Слить другую KDBX-базу из байтов в открытую (pull/409 → merge), затем атомарно сохранить.
+     */
+    @Throws(FfiException::class)override fun `mergeBytes`(`otherKdbx`: kotlin.ByteArray): FfiMergeStats {
+            return FfiConverterTypeFfiMergeStats.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_merge_bytes(
+        it,
+        
+        FfiConverterByteArray.lower(`otherKdbx`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Слить другую KDBX-базу в открытую и сохранить.
      */
     @Throws(FfiException::class)override fun `mergeFromFile`(`path`: kotlin.String, `password`: kotlin.String): FfiMergeStats {
@@ -1920,7 +2791,9 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
 
     
     /**
-     * Открыть существующую базу.
+     * Открыть существующую базу. Если пароль не подходит к основной базе,
+     * проверяется ложная (Duress) база `<name>-decoy.kdbx` рядом: её пароль открывает
+     * изолированное хранилище, а реальный `media-vault/` остаётся скрыт (`is_decoy=true`).
      */
     @Throws(FfiException::class)override fun `openVault`(`path`: kotlin.String, `password`: kotlin.String, `keyfile`: kotlin.String?)
         = 
@@ -1948,6 +2821,23 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
         it,
         
         FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Удалить ложную базу (если она есть).
+     */
+    @Throws(FfiException::class)override fun `removeDecoyVault`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_remove_decoy_vault(
+        it,
+        _status)
 }
     }
     )
@@ -2099,6 +2989,102 @@ public object FfiConverterTypeVaultCoreEngine: FfiConverter<VaultCoreEngine, Lon
 
     override fun write(value: VaultCoreEngine, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * Ответ серверной стороны рукопожатия (reply + канал).
+ */
+data class FfiBtAccept (
+    var `reply`: kotlin.ByteArray
+    , 
+    var `channel`: FfiBtChannel
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`reply`,
+        this.`channel`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiBtAccept: FfiConverterRustBuffer<FfiBtAccept> {
+    override fun read(buf: ByteBuffer): FfiBtAccept {
+        return FfiBtAccept(
+            FfiConverterByteArray.read(buf),
+            FfiConverterTypeFfiBtChannel.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiBtAccept) = (
+            FfiConverterByteArray.allocationSize(value.`reply`) +
+            FfiConverterTypeFfiBtChannel.allocationSize(value.`channel`)
+    )
+
+    override fun write(value: FfiBtAccept, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`reply`, buf)
+            FfiConverterTypeFfiBtChannel.write(value.`channel`, buf)
+    }
+}
+
+
+
+/**
+ * Расшифрованный VCBT-кадр для Kotlin.
+ */
+data class FfiBtFrame (
+    var `opcode`: kotlin.UByte
+    , 
+    var `seq`: kotlin.UInt
+    , 
+    var `payload`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiBtFrame: FfiConverterRustBuffer<FfiBtFrame> {
+    override fun read(buf: ByteBuffer): FfiBtFrame {
+        return FfiBtFrame(
+            FfiConverterUByte.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiBtFrame) = (
+            FfiConverterUByte.allocationSize(value.`opcode`) +
+            FfiConverterUInt.allocationSize(value.`seq`) +
+            FfiConverterByteArray.allocationSize(value.`payload`)
+    )
+
+    override fun write(value: FfiBtFrame, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`opcode`, buf)
+            FfiConverterUInt.write(value.`seq`, buf)
+            FfiConverterByteArray.write(value.`payload`, buf)
     }
 }
 
@@ -2466,6 +3452,11 @@ data class FfiVaultInfo (
     var `deletedCount`: kotlin.UInt
     , 
     var `sizeBytes`: kotlin.ULong
+    , 
+    /**
+     * true, если открыта ложная (Duress) база — реальный Медиа-сейф скрыт.
+     */
+    var `isDecoy`: kotlin.Boolean
     
 ){
     
@@ -2489,6 +3480,7 @@ public object FfiConverterTypeFfiVaultInfo: FfiConverterRustBuffer<FfiVaultInfo>
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -2499,7 +3491,8 @@ public object FfiConverterTypeFfiVaultInfo: FfiConverterRustBuffer<FfiVaultInfo>
             FfiConverterUInt.allocationSize(value.`entryCount`) +
             FfiConverterUInt.allocationSize(value.`groupCount`) +
             FfiConverterUInt.allocationSize(value.`deletedCount`) +
-            FfiConverterULong.allocationSize(value.`sizeBytes`)
+            FfiConverterULong.allocationSize(value.`sizeBytes`) +
+            FfiConverterBoolean.allocationSize(value.`isDecoy`)
     )
 
     override fun write(value: FfiVaultInfo, buf: ByteBuffer) {
@@ -2510,6 +3503,7 @@ public object FfiConverterTypeFfiVaultInfo: FfiConverterRustBuffer<FfiVaultInfo>
             FfiConverterUInt.write(value.`groupCount`, buf)
             FfiConverterUInt.write(value.`deletedCount`, buf)
             FfiConverterULong.write(value.`sizeBytes`, buf)
+            FfiConverterBoolean.write(value.`isDecoy`, buf)
     }
 }
 
@@ -2769,16 +3763,113 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     }
 }
         /**
+         * Собрать 56-байтное приветствие `VCHE` с явным nonce.
+         */
+    @Throws(FfiException::class) fun `btEncodeHello`(`publicKey`: kotlin.ByteArray, `nonce`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_encode_hello(
+    
+        
+        FfiConverterByteArray.lower(`publicKey`),
+        FfiConverterByteArray.lower(`nonce`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * SHA-256 отпечаток публичного ключа (`cert_sha256` для pinning).
+         */
+    @Throws(FfiException::class) fun `btFingerprint`(`publicKey`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_fingerprint(
+    
+        
+        FfiConverterByteArray.lower(`publicKey`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Сгенерировать статическую X25519-идентичность BT (hex приватного ключа).
+         */
+    @Throws(FfiException::class) fun `btGenerateIdentity`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_generate_identity(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Инициатор (телефон): завершить рукопожатие по 56-байтному ответу сервера.
+         */
+    @Throws(FfiException::class) fun `btInitiatorChannel`(`secretHex`: kotlin.String, `nonce`: kotlin.ByteArray, `expectedPeerFp`: kotlin.String, `replyBytes`: kotlin.ByteArray): FfiBtChannel {
+            return FfiConverterTypeFfiBtChannel.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_initiator_channel(
+    
+        
+        FfiConverterString.lower(`secretHex`),
+        FfiConverterByteArray.lower(`nonce`),
+        FfiConverterString.lower(`expectedPeerFp`),
+        FfiConverterByteArray.lower(`replyBytes`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Публичный ключ X25519 по приватному (hex).
+         */
+    @Throws(FfiException::class) fun `btPublicKey`(`secretHex`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_public_key(
+    
+        
+        FfiConverterString.lower(`secretHex`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Ответчик (сервер): принять 56-байтный hello клиента и получить reply + канал.
+         */
+    @Throws(FfiException::class) fun `btResponderAccept`(`secretHex`: kotlin.String, `nonce`: kotlin.ByteArray, `expectedPeerFp`: kotlin.String, `helloBytes`: kotlin.ByteArray): FfiBtAccept {
+            return FfiConverterTypeFfiBtAccept.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_bt_responder_accept(
+    
+        
+        FfiConverterString.lower(`secretHex`),
+        FfiConverterByteArray.lower(`nonce`),
+        FfiConverterString.lower(`expectedPeerFp`),
+        FfiConverterByteArray.lower(`helloBytes`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Очистить кэш превью; возвращает число удалённых файлов.
          */
-    @Throws(FfiException::class) fun `mediaClearPreviews`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): kotlin.UInt {
+    @Throws(FfiException::class) fun `mediaClearPreviews`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String): kotlin.UInt {
             return FfiConverterUInt.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_clear_previews(
     
         
         FfiConverterString.lower(`root`),
-        FfiConverterString.lower(`masterKeyHex`),_status)
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),_status)
 }
     )
     }
@@ -2787,7 +3878,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Зашифровать буфер в памяти (защищённая камера: кадр сразу в `.vcm`).
          */
-    @Throws(FfiException::class) fun `mediaEncryptBytes`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `data`: kotlin.ByteArray): FfiMediaMeta {
+    @Throws(FfiException::class) fun `mediaEncryptBytes`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `data`: kotlin.ByteArray): FfiMediaMeta {
             return FfiConverterTypeFfiMediaMeta.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_encrypt_bytes(
@@ -2795,6 +3886,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`kind`),
         FfiConverterByteArray.lower(`data`),_status)
@@ -2806,7 +3898,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Зашифровать файл в `.vcm` (до 4 ГиБ, потоково, чанки 1 МиБ).
          */
-    @Throws(FfiException::class) fun `mediaEncryptFile`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `sourcePath`: kotlin.String): FfiMediaMeta {
+    @Throws(FfiException::class) fun `mediaEncryptFile`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `sourcePath`: kotlin.String): FfiMediaMeta {
             return FfiConverterTypeFfiMediaMeta.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_encrypt_file(
@@ -2814,6 +3906,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`kind`),
         FfiConverterString.lower(`sourcePath`),_status)
@@ -2825,7 +3918,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Расшифровать превью `.vct` в RAM.
          */
-    @Throws(FfiException::class) fun `mediaGetPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String): kotlin.ByteArray {
+    @Throws(FfiException::class) fun `mediaGetPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_get_preview(
@@ -2833,6 +3926,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),_status)
 }
     )
@@ -2840,16 +3934,18 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
-         * Список медиа-блобов в реальном каталоге `root/media-vault`.
+         * Список медиа-блобов в каталоге профиля (`profile="real"` → `root/media-vault`,
+         * иной профиль → изолированный `root/media-decoy-<profile>`).
          */
-    @Throws(FfiException::class) fun `mediaList`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): List<FfiMediaMeta> {
+    @Throws(FfiException::class) fun `mediaList`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String): List<FfiMediaMeta> {
             return FfiConverterSequenceTypeFfiMediaMeta.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_list(
     
         
         FfiConverterString.lower(`root`),
-        FfiConverterString.lower(`masterKeyHex`),_status)
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),_status)
 }
     )
     }
@@ -2858,7 +3954,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Сохранить зашифрованное превью `.vct` (WebP 320×320).
          */
-    @Throws(FfiException::class) fun `mediaPutPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `webpBytes`: kotlin.ByteArray)
+    @Throws(FfiException::class) fun `mediaPutPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `webpBytes`: kotlin.ByteArray)
         = 
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_put_preview(
@@ -2866,6 +3962,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterByteArray.lower(`webpBytes`),_status)
 }
@@ -2875,7 +3972,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Random-Access Seek: расшифровать `len` байт с `offset` (только нужные чанки, без записи на диск).
          */
-    @Throws(FfiException::class) fun `mediaReadRange`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `offset`: kotlin.ULong, `len`: kotlin.UInt): kotlin.ByteArray {
+    @Throws(FfiException::class) fun `mediaReadRange`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `offset`: kotlin.ULong, `len`: kotlin.UInt): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_read_range(
@@ -2883,6 +3980,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterULong.lower(`offset`),
         FfiConverterUInt.lower(`len`),_status)
@@ -2894,7 +3992,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Удалить медиа-блоб.
          */
-    @Throws(FfiException::class) fun `mediaRemove`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String)
+    @Throws(FfiException::class) fun `mediaRemove`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String)
         = 
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_remove(
@@ -2902,6 +4000,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`root`),
         FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),_status)
 }
     
@@ -2910,14 +4009,34 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         /**
          * Статистика Storage Dashboard (JSON).
          */
-    @Throws(FfiException::class) fun `mediaStorageStatsJson`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): kotlin.String {
+    @Throws(FfiException::class) fun `mediaStorageStatsJson`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(FfiException) { _status ->
     UniffiLib.uniffi_core_rust_fn_func_media_storage_stats_json(
     
         
         FfiConverterString.lower(`root`),
-        FfiConverterString.lower(`masterKeyHex`),_status)
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Начать потоковую запись `.vcm` (защищённая камера: кадры/видео сразу в шифрованный поток).
+         */
+    @Throws(FfiException::class) fun `mediaWriterStart`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String): FfiMediaWriter {
+            return FfiConverterTypeFfiMediaWriter.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_writer_start(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`kind`),_status)
 }
     )
     }

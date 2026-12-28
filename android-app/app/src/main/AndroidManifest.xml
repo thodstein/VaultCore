@@ -80,6 +80,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Passkeys Credential Provider: прозрачная Activity для подписи/создания passkey -->
+        <activity
+            android:name=".PasskeyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.VaultCore.Translucent"
+            tools:targetApi="34" />
+
         <!-- Эшелон 1: AutofillService + Inline Suggestions -->
         <service
             android:name=".autofill.VaultAutofillService"

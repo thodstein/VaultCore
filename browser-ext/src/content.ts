@@ -6,6 +6,22 @@ import type { VcEntry } from "./protocol";
 
 const OVERLAY_ID = "vaultcore-overlay";
 
+/** Внедрить MAIN-world перехватчик WebAuthn (Passkeys) в контекст страницы. */
+function injectWebAuthnPageScript(): void {
+  try {
+    if (document.querySelector('script[data-vaultcore="webauthn"]')) return;
+    const s = document.createElement("script");
+    s.src = chrome.runtime.getURL("webauthn-page.js");
+    s.async = false;
+    s.dataset.vaultcore = "webauthn";
+    (document.head || document.documentElement).appendChild(s);
+    s.addEventListener("load", () => s.remove());
+  } catch {
+    /* страница может запретить инъекцию — тогда работает штатный WebAuthn */
+  }
+}
+injectWebAuthnPageScript();
+
 function visibleInputs(root: ParentNode = document): HTMLInputElement[] {
   return Array.from(root.querySelectorAll<HTMLInputElement>("input")).filter((i) => {
     const style = window.getComputedStyle(i);

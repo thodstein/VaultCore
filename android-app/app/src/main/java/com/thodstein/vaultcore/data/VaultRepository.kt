@@ -9,6 +9,8 @@ import kotlinx.coroutines.withContext
 import uniffi.core_rust.FfiEntry
 import uniffi.core_rust.FfiGroup
 import uniffi.core_rust.FfiMediaMeta
+import uniffi.core_rust.FfiMediaWriter
+import uniffi.core_rust.FfiMergeStats
 import uniffi.core_rust.FfiVaultInfo
 import uniffi.core_rust.VaultCoreEngine
 import uniffi.core_rust.mediaClearPreviews
@@ -23,6 +25,7 @@ import uniffi.core_rust.mediaStorageStatsJson
 import uniffi.core_rust.totpCode
 import java.io.File
 import java.security.SecureRandom
+import uniffi.core_rust.mediaWriterStart as rustMediaWriterStart
 
 /**
  * Репозиторий данных VaultCore для Android.
@@ -134,6 +137,20 @@ object VaultRepository {
             }
         }
 
+    /** Создать запись с произвольными полями схемы KDBX (Passkeys, карты, документы). */
+    suspend fun createEntryWithFields(
+        fields: Map<String, String>,
+        entryType: String?,
+        groupPath: List<String> = emptyList(),
+    ): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val uuid = engine.createEntryWithFields(fields, entryType, groupPath)
+                refreshInternal()
+                uuid
+            }
+        }
+
     suspend fun updateEntry(
         uuid: String,
         title: String,
@@ -163,6 +180,43 @@ object VaultRepository {
     suspend fun save(): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching { engine.save() }
+        }
+
+    /** Профиль Медиа-сейфа: при открытой ложной (Duress) базе реальный каталог скрыт. */
+    fun mediaProfile(): String = if (lastInfo?.isDecoy == true) "decoy" else "real"
+
+    fun mediaDir(): File {
+        val profile = mediaProfile()
+        val dirName = if (profile == "real") "media-vault" else "media-decoy-$profile"
+        return File(vaultDir(), dirName)
+    }
+
+    fun isDecoy(): Boolean = lastInfo?.isDecoy == true
+
+    /** Слить KDBX из байтов (pull/409 → merge), сохранить атомарно и обновить UI. */
+    suspend fun mergeBytes(other: ByteArray): Result<FfiMergeStats> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val stats = engine.mergeBytes(other)
+                refreshInternal()
+                stats
+            }
+        }
+
+    /** Текущая база в виде KDBX-байтов для push. */
+    suspend fun exportBytes(): Result<ByteArray> =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.exportBytes() }
+        }
+
+    suspend fun createDecoyVault(decoyPassword: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.createDecoyVault(decoyPassword) }
+        }
+
+    suspend fun removeDecoyVault(): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.removeDecoyVault() }
         }
 
     suspend fun mergeFromFile(
@@ -253,7 +307,7 @@ object VaultRepository {
 
     suspend fun mediaList(context: Context): Result<List<FfiMediaMeta>> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaList(vaultDir(), mediaMasterKeyHex(context)) }
+            runCatching { mediaList(vaultDir(), mediaMasterKeyHex(context), mediaProfile()) }
         }
 
     suspend fun mediaReadRange(
@@ -263,7 +317,7 @@ object VaultRepository {
         len: Int,
     ): ByteArray =
         withContext(Dispatchers.IO) {
-            mediaReadRange(vaultDir(), mediaMasterKeyHex(context), id, offset.toULong(), len.toUInt())
+            mediaReadRange(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, offset.toULong(), len.toUInt())
         }
 
     suspend fun mediaEncryptFile(
@@ -273,7 +327,9 @@ object VaultRepository {
         sourcePath: String,
     ): Result<FfiMediaMeta> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaEncryptFile(vaultDir(), mediaMasterKeyHex(context), id, kind, sourcePath) }
+            runCatching {
+                mediaEncryptFile(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, kind, sourcePath)
+            }
         }
 
     suspend fun mediaEncryptBytes(
@@ -283,7 +339,9 @@ object VaultRepository {
         data: ByteArray,
     ): Result<FfiMediaMeta> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaEncryptBytes(vaultDir(), mediaMasterKeyHex(context), id, kind, data) }
+            runCatching {
+                mediaEncryptBytes(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, kind, data)
+            }
         }
 
     suspend fun mediaPutPreview(
@@ -292,7 +350,7 @@ object VaultRepository {
         webp: ByteArray,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaPutPreview(vaultDir(), mediaMasterKeyHex(context), id, webp) }
+            runCatching { mediaPutPreview(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, webp) }
         }
 
     suspend fun mediaGetPreview(
@@ -300,17 +358,18 @@ object VaultRepository {
         id: String,
     ): Result<ByteArray> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaGetPreview(vaultDir(), mediaMasterKeyHex(context), id) }
+            runCatching { mediaGetPreview(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id) }
         }
 
     suspend fun mediaStorageStats(context: Context): String =
         withContext(Dispatchers.IO) {
-            runCatching { mediaStorageStatsJson(vaultDir(), mediaMasterKeyHex(context)) }.getOrElse { "{}" }
+            runCatching { mediaStorageStatsJson(vaultDir(), mediaMasterKeyHex(context), mediaProfile()) }
+                .getOrElse { "{}" }
         }
 
     suspend fun mediaClearPreviews(context: Context): Result<Int> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaClearPreviews(vaultDir(), mediaMasterKeyHex(context)).toInt() }
+            runCatching { mediaClearPreviews(vaultDir(), mediaMasterKeyHex(context), mediaProfile()).toInt() }
         }
 
     suspend fun mediaRemove(
@@ -318,6 +377,13 @@ object VaultRepository {
         id: String,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching { mediaRemove(vaultDir(), mediaMasterKeyHex(context), id) }
+            runCatching { mediaRemove(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id) }
         }
+
+    /** Потоковый писатель `.vcm` (защищённая камера/видео без записи в DCIM). */
+    fun mediaWriterStart(
+        context: Context,
+        id: String,
+        kind: String,
+    ): FfiMediaWriter = rustMediaWriterStart(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, kind)
 }

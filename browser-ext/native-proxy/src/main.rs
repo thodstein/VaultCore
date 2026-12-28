@@ -16,8 +16,12 @@ use base64::Engine;
 use core_rust::domain::registrable_domain;
 use crypto_box::aead::Aead;
 use crypto_box::{PublicKey, SalsaBox, SecretKey};
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -174,6 +178,439 @@ impl SecureChannel {
     }
 }
 
+// ===================== WebAuthn / Passkeys (KPEX_PASSKEY_*) =====================
+
+const PASSKEY_CRED_ID: &str = "KPEX_PASSKEY_CREDENTIAL_ID";
+const PASSKEY_PRIVATE_KEY: &str = "KPEX_PASSKEY_PRIVATE_KEY_PEM";
+const PASSKEY_RP: &str = "KPEX_PASSKEY_RELYING_PARTY";
+const PASSKEY_USERNAME: &str = "KPEX_PASSKEY_USERNAME";
+const PASSKEY_USER_HANDLE: &str = "KPEX_PASSKEY_USER_HANDLE";
+const PASSKEY_SIGN_COUNT: &str = "KPEX_PASSKEY_SIGN_COUNT";
+
+fn b64url(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
+    let t = s.trim();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(t)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(t))
+        .or_else(|_| base64::engine::general_purpose::STANDARD.decode(t))
+        .map_err(|e| format!("base64url: {e}"))
+}
+
+fn random_bytes(len: usize) -> Result<Vec<u8>, String> {
+    let mut buf = vec![0u8; len];
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut buf)
+        .map_err(|_| "rng".to_string())?;
+    Ok(buf)
+}
+
+fn origin_host(origin: &str) -> Option<String> {
+    let trimmed = origin.trim();
+    let after_scheme = trimmed
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let host_port = after_scheme.split('/').next()?;
+    // Отбрасываем порт (IPv6 в WebAuthn rp_id не используется как домен).
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next()?.trim_start_matches('[')
+    } else {
+        host_port.split(':').next()?
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
+}
+
+/// rpId должен быть равен хосту origin или быть его родительским доменом (WebAuthn §5.1.3).
+fn rp_id_matches_origin(rp_id: &str, origin: &str) -> bool {
+    let rp = rp_id.trim().trim_end_matches('.').to_ascii_lowercase();
+    if rp.is_empty() || rp.contains('/') || rp.contains(':') || rp.contains(' ') {
+        return false;
+    }
+    let Some(host) = origin_host(origin) else {
+        return false;
+    };
+    if host == rp {
+        return true;
+    }
+    if !host.ends_with(&format!(".{rp}")) {
+        return false;
+    }
+    if !rp.contains('.') {
+        // Односоставный rpId допустим только для localhost (WebAuthn secure contexts).
+        return rp == "localhost";
+    }
+    // rpId не может быть публичным суффиксом (co.uk, github.io и т.п.):
+    // для валидного eTLD+1 registrable_domain("probe.<rp>") == rp.
+    registrable_domain(&format!("probe.{rp}")).as_deref() == Some(rp.as_str())
+}
+
+fn normalize_challenge(challenge: &str) -> Result<String, String> {
+    let bytes = b64url_decode(challenge)?;
+    if bytes.is_empty() {
+        return Err("пустой challenge".into());
+    }
+    if bytes.len() < 16 {
+        return Err("challenge короче 16 байт".into());
+    }
+    Ok(b64url(&bytes))
+}
+
+fn cbor_head(major: u8, value: u64) -> Vec<u8> {
+    let base = major << 5;
+    if value < 24 {
+        vec![base | value as u8]
+    } else if value <= 0xFF {
+        vec![base | 24, value as u8]
+    } else if value <= 0xFFFF {
+        let mut v = vec![base | 25];
+        v.extend_from_slice(&(value as u16).to_be_bytes());
+        v
+    } else if value <= 0xFFFF_FFFF {
+        let mut v = vec![base | 26];
+        v.extend_from_slice(&(value as u32).to_be_bytes());
+        v
+    } else {
+        let mut v = vec![base | 27];
+        v.extend_from_slice(&value.to_be_bytes());
+        v
+    }
+}
+
+fn cbor_uint(v: u64) -> Vec<u8> {
+    cbor_head(0, v)
+}
+
+fn cbor_neg(n: i64) -> Vec<u8> {
+    debug_assert!(n < 0);
+    cbor_head(1, (-1 - n) as u64)
+}
+
+fn cbor_bytes(b: &[u8]) -> Vec<u8> {
+    let mut out = cbor_head(2, b.len() as u64);
+    out.extend_from_slice(b);
+    out
+}
+
+fn cbor_text(s: &str) -> Vec<u8> {
+    let mut out = cbor_head(3, s.len() as u64);
+    out.extend_from_slice(s.as_bytes());
+    out
+}
+
+fn cbor_map(entries: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut out = cbor_head(5, entries.len() as u64);
+    for (k, v) in entries {
+        out.extend_from_slice(k);
+        out.extend_from_slice(v);
+    }
+    out
+}
+
+fn cose_ec2_p256_key(x: &[u8; 32], y: &[u8; 32]) -> Vec<u8> {
+    cbor_map(&[
+        (cbor_uint(1), cbor_uint(2)),  // kty: EC2
+        (cbor_uint(3), cbor_neg(-7)),  // alg: ES256
+        (cbor_neg(-1), cbor_uint(1)),  // crv: P-256
+        (cbor_neg(-2), cbor_bytes(x)), // x
+        (cbor_neg(-3), cbor_bytes(y)), // y
+    ])
+}
+
+fn signing_key_to_pem(key: &p256::SecretKey) -> Result<Zeroizing<String>, String> {
+    key.to_pkcs8_pem(LineEnding::LF)
+        .map_err(|e| format!("PKCS#8 PEM: {e}"))
+}
+
+fn signing_key_from_pem(pem: &str) -> Result<SigningKey, String> {
+    let secret = p256::SecretKey::from_pkcs8_pem(pem.trim())
+        .map_err(|e| format!("ключ passkey повреждён: {e}"))?;
+    SigningKey::from_slice(&secret.to_bytes()).map_err(|e| format!("ECDSASigningKey: {e}"))
+}
+
+fn client_data_json(kind: &str, challenge_b64url: &str, origin: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "type": kind,
+        "challenge": challenge_b64url,
+        "origin": origin,
+        "crossOrigin": false,
+    }))
+    .unwrap_or_default()
+}
+
+/// Создать passkey (WebAuthn `navigator.credentials.create`) и сохранить KPEX_PASSKEY_* поля.
+fn handle_passkey_create(
+    store: &Store,
+    req: &serde_json::Value,
+    id: serde_json::Value,
+) -> serde_json::Value {
+    let field = |k: &str| {
+        req.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let rp_id = field("rp_id");
+    let origin = field("origin");
+    let username = field("username");
+    let challenge = field("challenge");
+    if rp_id.is_empty() || origin.is_empty() || challenge.is_empty() {
+        return serde_json::json!({"id": id, "error": "rp_id, origin и challenge обязательны", "code": "bad_request"});
+    }
+    if !rp_id_matches_origin(&rp_id, &origin) {
+        return serde_json::json!({"id": id, "error": "rp_id не соответствует origin (анти-фишинг)", "code": "rp_mismatch"});
+    }
+    let challenge_norm = match normalize_challenge(&challenge) {
+        Ok(c) => c,
+        Err(e) => return serde_json::json!({"id": id, "error": e, "code": "bad_request"}),
+    };
+    let requested_cred_id = field("credential_id");
+    let credential_id = if requested_cred_id.is_empty() {
+        match random_bytes(32) {
+            Ok(b) => b64url(&b),
+            Err(e) => return serde_json::json!({"id": id, "error": e}),
+        }
+    } else {
+        requested_cred_id
+    };
+    let cred_id_bytes = match b64url_decode(&credential_id) {
+        Ok(b) if !b.is_empty() => b,
+        _ => return serde_json::json!({"id": id, "error": "некорректный credential_id"}),
+    };
+    let user_handle = {
+        let supplied = field("user_handle");
+        if supplied.is_empty() {
+            match random_bytes(16) {
+                Ok(b) => b64url(&b),
+                Err(e) => return serde_json::json!({"id": id, "error": e}),
+            }
+        } else {
+            supplied
+        }
+    };
+    if let Err(e) = b64url_decode(&user_handle) {
+        return serde_json::json!({"id": id, "error": e});
+    }
+
+    let secret = p256::SecretKey::random(&mut rand::rngs::OsRng);
+    let signing_key = match SigningKey::from_slice(&secret.to_bytes()) {
+        Ok(k) => k,
+        Err(e) => return serde_json::json!({"id": id, "error": format!("EC key: {e}")}),
+    };
+    let pem = match signing_key_to_pem(&secret) {
+        Ok(p) => p,
+        Err(e) => return serde_json::json!({"id": id, "error": e}),
+    };
+    let verifying: VerifyingKey = *signing_key.verifying_key();
+    let encoded_point = verifying.to_encoded_point(false);
+    let (Some(x), Some(y)) = (encoded_point.x(), encoded_point.y()) else {
+        return serde_json::json!({"id": id, "error": "не удалось получить координаты P-256"});
+    };
+    let mut x_arr = [0u8; 32];
+    let mut y_arr = [0u8; 32];
+    x_arr.copy_from_slice(x);
+    y_arr.copy_from_slice(y);
+
+    // authData: rpIdHash(32) | flags(UP|UV|AT = 0x45) | signCount(0) | AAGUID(16) | credIdLen | credId | COSE key
+    let mut auth_data = Vec::new();
+    auth_data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
+    auth_data.push(0x45);
+    auth_data.extend_from_slice(&0u32.to_be_bytes());
+    auth_data.extend_from_slice(&[0u8; 16]); // AAGUID
+    auth_data.extend_from_slice(&(cred_id_bytes.len() as u16).to_be_bytes());
+    auth_data.extend_from_slice(&cred_id_bytes);
+    auth_data.extend_from_slice(&cose_ec2_p256_key(&x_arr, &y_arr));
+
+    let attested = cbor_map(&[
+        (cbor_text("fmt"), cbor_text("none")),
+        (cbor_text("attStmt"), cbor_map(&[])),
+        (cbor_text("authData"), cbor_bytes(&auth_data)),
+    ]);
+    let client_data = client_data_json("webauthn.create", &challenge_norm, &origin);
+    let client_data_b64 = b64url(&client_data);
+
+    // Сохраняем запись passkey в хранилище прокси.
+    {
+        let mut guard = match store.entries.lock() {
+            Ok(g) => g,
+            Err(_) => return serde_json::json!({"id": id, "error": "блокировка хранилища"}),
+        };
+        if guard.iter().any(|e| {
+            e.fields.get(PASSKEY_CRED_ID).map(|s| s.as_str()) == Some(credential_id.as_str())
+        }) {
+            return serde_json::json!({"id": id, "error": "credential_id уже существует", "code": "duplicate"});
+        }
+        let mut fields = BTreeMap::new();
+        fields.insert(PASSKEY_CRED_ID.to_string(), credential_id.clone());
+        fields.insert(PASSKEY_PRIVATE_KEY.to_string(), pem.to_string());
+        fields.insert(PASSKEY_RP.to_string(), rp_id.clone());
+        fields.insert(PASSKEY_USERNAME.to_string(), username.clone());
+        fields.insert(PASSKEY_USER_HANDLE.to_string(), user_handle.clone());
+        fields.insert(PASSKEY_SIGN_COUNT.to_string(), "0".to_string());
+        let display_name = field("user_display_name");
+        if !display_name.is_empty() {
+            fields.insert("KPEX_PASSKEY_DISPLAY_NAME".to_string(), display_name);
+        }
+        guard.push(StoredEntry {
+            title: rp_id.clone(),
+            username,
+            password: String::new(),
+            url: format!("https://{rp_id}"),
+            otp: None,
+            fields,
+        });
+    }
+    store.persist();
+    serde_json::json!({
+        "id": id,
+        "ok": true,
+        "credential": {
+            "id": credential_id,
+            "rawId": credential_id,
+            "type": "public-key",
+            "authenticatorAttachment": "platform",
+            "clientDataJSON": client_data_b64,
+            "attestationObject": b64url(&attested),
+            "transports": ["internal"],
+        }
+    })
+}
+
+/// Создать подпись WebAuthn assertion (`navigator.credentials.get`) по passkey из хранилища.
+fn handle_passkey_get(
+    store: &Store,
+    req: &serde_json::Value,
+    id: serde_json::Value,
+) -> serde_json::Value {
+    let field = |k: &str| {
+        req.get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let rp_id = field("rp_id");
+    let origin = field("origin");
+    let challenge = field("challenge");
+    let credential_id = field("credential_id");
+    if rp_id.is_empty() || origin.is_empty() || challenge.is_empty() {
+        return serde_json::json!({"id": id, "error": "rp_id, origin и challenge обязательны", "code": "bad_request"});
+    }
+    if !rp_id_matches_origin(&rp_id, &origin) {
+        return serde_json::json!({"id": id, "error": "rp_id не соответствует origin", "code": "rp_mismatch"});
+    }
+    let challenge_norm = match normalize_challenge(&challenge) {
+        Ok(c) => c,
+        Err(e) => return serde_json::json!({"id": id, "error": e, "code": "bad_request"}),
+    };
+
+    let mut guard = match store.entries.lock() {
+        Ok(g) => g,
+        Err(_) => return serde_json::json!({"id": id, "error": "блокировка хранилища"}),
+    };
+    let idx = guard.iter().position(|e| {
+        let Some(cred) = e.fields.get(PASSKEY_CRED_ID) else {
+            return false;
+        };
+        let rp_ok = e
+            .fields
+            .get(PASSKEY_RP)
+            .map(|rp| rp.eq_ignore_ascii_case(&rp_id))
+            .unwrap_or(false);
+        if !rp_ok {
+            return false;
+        }
+        if credential_id.is_empty() {
+            true
+        } else {
+            cred == &credential_id
+        }
+    });
+    let Some(idx) = idx else {
+        return serde_json::json!({
+            "id": id,
+            "error": "no passkey for rp",
+            "code": "no_passkey"
+        });
+    };
+    let entry = &guard[idx];
+    let cred = entry
+        .fields
+        .get(PASSKEY_CRED_ID)
+        .cloned()
+        .unwrap_or_default();
+    let pem = entry
+        .fields
+        .get(PASSKEY_PRIVATE_KEY)
+        .cloned()
+        .unwrap_or_default();
+    let user_handle_b64 = entry
+        .fields
+        .get(PASSKEY_USER_HANDLE)
+        .cloned()
+        .unwrap_or_default();
+    let username = entry.username.clone();
+    let sign_count: u32 = entry
+        .fields
+        .get(PASSKEY_SIGN_COUNT)
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0)
+        .wrapping_add(1);
+
+    let signing_key = match signing_key_from_pem(&pem) {
+        Ok(k) => k,
+        Err(e) => return serde_json::json!({"id": id, "error": e, "code": "corrupt_key"}),
+    };
+
+    let client_data = client_data_json("webauthn.get", &challenge_norm, &origin);
+    let mut auth_data = Vec::with_capacity(37);
+    auth_data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
+    auth_data.push(0x05); // UP | UV
+    auth_data.extend_from_slice(&sign_count.to_be_bytes());
+    let mut signed = Vec::with_capacity(auth_data.len() + 32);
+    signed.extend_from_slice(&auth_data);
+    signed.extend_from_slice(&Sha256::digest(&client_data));
+    let signature: Signature = signing_key.sign(&signed);
+    let sig_der = signature.to_der();
+    if let Some(e) = guard.get_mut(idx) {
+        e.fields
+            .insert(PASSKEY_SIGN_COUNT.to_string(), sign_count.to_string());
+    }
+    drop(guard);
+    store.persist();
+
+    let user_handle_out = if user_handle_b64.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::Value::String(user_handle_b64)
+    };
+    serde_json::json!({
+        "id": id,
+        "ok": true,
+        "assertion": {
+            "id": cred,
+            "rawId": cred,
+            "type": "public-key",
+            "authenticatorAttachment": "platform",
+            "clientDataJSON": b64url(&client_data),
+            "authenticatorData": b64url(&auth_data),
+            "signature": b64url(sig_der.as_bytes()),
+            "userHandle": user_handle_out,
+            "username": username,
+            "signCount": sign_count,
+        }
+    })
+}
+
 // ===================== Обработка действий =====================
 
 fn handle_action(store: &Store, req: &serde_json::Value) -> serde_json::Value {
@@ -195,9 +632,19 @@ fn handle_action(store: &Store, req: &serde_json::Value) -> serde_json::Value {
         }),
         "get-entries" => {
             let domain = field("domain");
-            let entries = store.for_domain(&domain);
+            // Приватные ключи passkey никогда не покидают прокси.
+            let entries: Vec<StoredEntry> = store
+                .for_domain(&domain)
+                .into_iter()
+                .map(|mut e| {
+                    e.fields.remove(PASSKEY_PRIVATE_KEY);
+                    e
+                })
+                .collect();
             serde_json::json!({ "id": id, "entries": entries })
         }
+        "passkey-create" => handle_passkey_create(store, req, id),
+        "passkey-get" => handle_passkey_get(store, req, id),
         "save-entry" => {
             let url = field("url");
             let username = field("username");
@@ -262,6 +709,7 @@ fn handle_action(store: &Store, req: &serde_json::Value) -> serde_json::Value {
                         "credential_id": cred,
                         "rp": e.fields.get("KPEX_PASSKEY_RELYING_PARTY").cloned().unwrap_or_default(),
                         "username": e.fields.get("KPEX_PASSKEY_USERNAME").cloned().unwrap_or_else(|| e.username.clone()),
+                        "user_handle": e.fields.get("KPEX_PASSKEY_USER_HANDLE").cloned().unwrap_or_default(),
                         "title": e.title,
                     }))
                 })
@@ -622,6 +1070,133 @@ mod tests {
 
         *closed.lock().unwrap() = true;
         handle.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn passkey_create_get_signature_and_security() {
+        use p256::ecdsa::signature::Verifier;
+        let store = Store::load(None);
+        let challenge = b64url(&[7u8; 32]);
+        let create_req = serde_json::json!({
+            "id": 10,
+            "action": "passkey-create",
+            "rp_id": "example.com",
+            "origin": "https://login.example.com",
+            "challenge": challenge,
+            "username": "alice@example.com",
+            "user_display_name": "Alice",
+        });
+        let created = handle_action(&store, &create_req);
+        assert_eq!(created["ok"], true, "{created}");
+        let cred_id = created["credential"]["id"].as_str().unwrap().to_string();
+        let att = b64url_decode(created["credential"]["attestationObject"].as_str().unwrap())
+            .map(|b| String::from_utf8_lossy(&b).to_string())
+            .unwrap_or_default();
+        assert!(att.contains("fmt") && att.contains("none") && att.contains("authData"));
+        let att_bytes =
+            b64url_decode(created["credential"]["attestationObject"].as_str().unwrap()).unwrap();
+        let rp_hash = Sha256::digest(b"example.com");
+        assert!(att_bytes.windows(32).any(|w| w == rp_hash.as_slice()));
+        let cred_bytes = b64url_decode(&cred_id).unwrap();
+        assert!(att_bytes
+            .windows(cred_bytes.len())
+            .any(|w| w == cred_bytes.as_slice()));
+
+        // Приватный ключ сохранён в KPEX_PASSKEY_PRIVATE_KEY_PEM и не отдаётся в get-entries.
+        {
+            let guard = store.entries.lock().unwrap();
+            let entry = guard.last().unwrap();
+            assert!(entry.fields.contains_key("KPEX_PASSKEY_PRIVATE_KEY_PEM"));
+            assert_eq!(
+                entry.fields.get("KPEX_PASSKEY_RELYING_PARTY").unwrap(),
+                "example.com"
+            );
+        }
+        let entries = handle_action(
+            &store,
+            &serde_json::json!({"id": 11, "action": "get-entries", "domain": "login.example.com"}),
+        );
+        let entries_str = entries.to_string();
+        assert!(!entries_str.contains("PRIVATE_KEY_PEM"));
+        assert!(!entries_str.contains("BEGIN PRIVATE KEY"));
+        assert!(entries_str.contains(&cred_id));
+
+        // Ошибочный origin/rp отклоняется.
+        let bad = handle_action(
+            &store,
+            &serde_json::json!({
+                "id": 12, "action": "passkey-create",
+                "rp_id": "example.com", "origin": "https://evil.com",
+                "challenge": challenge, "username": "mallory"
+            }),
+        );
+        assert_eq!(bad["code"], "rp_mismatch");
+        let public_suffix = handle_action(
+            &store,
+            &serde_json::json!({
+                "id": 13, "action": "passkey-create",
+                "rp_id": "co.uk", "origin": "https://site.co.uk",
+                "challenge": challenge, "username": "mallory"
+            }),
+        );
+        assert_eq!(public_suffix["code"], "rp_mismatch");
+
+        // Assertion: подпись проверяется публичным ключом из PEM.
+        let challenge2 = b64url(&[9u8; 32]);
+        let get_req = serde_json::json!({
+            "id": 14, "action": "passkey-get",
+            "rp_id": "example.com", "origin": "https://login.example.com",
+            "challenge": challenge2, "credential_id": cred_id,
+        });
+        let got = handle_action(&store, &get_req);
+        assert_eq!(got["ok"], true, "{got}");
+        let assertion = &got["assertion"];
+        assert_eq!(assertion["signCount"], 1);
+        assert_eq!(assertion["id"], cred_id);
+        let client_data = b64url_decode(assertion["clientDataJSON"].as_str().unwrap()).unwrap();
+        let cd: serde_json::Value = serde_json::from_slice(&client_data).unwrap();
+        assert_eq!(cd["type"], "webauthn.get");
+        assert_eq!(cd["challenge"], challenge2);
+        assert_eq!(cd["origin"], "https://login.example.com");
+        let auth_data = b64url_decode(assertion["authenticatorData"].as_str().unwrap()).unwrap();
+        assert_eq!(&auth_data[0..32], Sha256::digest(b"example.com").as_slice());
+        assert_eq!(auth_data[32], 0x05);
+        assert_eq!(u32::from_be_bytes(auth_data[33..37].try_into().unwrap()), 1);
+        let sig_bytes = b64url_decode(assertion["signature"].as_str().unwrap()).unwrap();
+        let sig = Signature::from_der(&sig_bytes).unwrap();
+        let pem = store.entries.lock().unwrap()[0]
+            .fields
+            .get("KPEX_PASSKEY_PRIVATE_KEY_PEM")
+            .unwrap()
+            .clone();
+        let sk = signing_key_from_pem(&pem).unwrap();
+        let mut msg = auth_data.clone();
+        msg.extend_from_slice(&Sha256::digest(&client_data));
+        sk.verifying_key()
+            .verify(&msg, &sig)
+            .expect("WebAuthn assertion signature must verify");
+
+        // Второй get увеличивает signCount; чужой credential_id → no_passkey.
+        let got2 = handle_action(&store, &get_req);
+        assert_eq!(got2["assertion"]["signCount"], 2);
+        let missing = handle_action(
+            &store,
+            &serde_json::json!({
+                "id": 15, "action": "passkey-get",
+                "rp_id": "example.com", "origin": "https://login.example.com",
+                "challenge": challenge2, "credential_id": b64url(b"other"),
+            }),
+        );
+        assert_eq!(missing["code"], "no_passkey");
+        let bad_origin = handle_action(
+            &store,
+            &serde_json::json!({
+                "id": 16, "action": "passkey-get",
+                "rp_id": "example.com", "origin": "https://evil.com",
+                "challenge": challenge2, "credential_id": cred_id,
+            }),
+        );
+        assert_eq!(bad_origin["code"], "rp_mismatch");
     }
 
     #[test]

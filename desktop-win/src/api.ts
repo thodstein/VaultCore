@@ -1,17 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AuditReport,
+  BackupReport,
+  BtServerInfo,
+  IrohNodeInfo,
   EntryPayload,
   EntryView,
   GroupView,
   ImportSummary,
   MediaItem,
   OcrCandidate,
+  PairingInfo,
   PeerRegistryView,
   StorageStats,
   StreamInfo,
+  SyncServerInfo,
   TransportDecision,
   VaultInfo,
+  WebDavMediaOutcome,
+  WebDavVaultOutcome,
 } from "./types";
 
 const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -66,4 +73,29 @@ export const api = {
   peersSave: (path: string, registry: PeerRegistryView) => call<void>("peers_save", { path, registry }),
   peersTestPlan: (path: string, vaultName: string, wifi: boolean, bluetooth: boolean, vpn: boolean, webdav: boolean, iroh: boolean) =>
     call<TransportDecision[]>("peers_test_plan", { path, vaultName, wifi, bluetooth, vpn, webdav, iroh }),
+  vaultIsDecoy: () => call<boolean>("vault_is_decoy"),
+  vaultCreateDecoy: (password: string) => call<string>("vault_create_decoy", { password }),
+  vaultRemoveDecoy: () => call<boolean>("vault_remove_decoy"),
+  defaultPeersPath: () => call<string>("default_peers_path_cmd"),
+  syncServerStart: (port?: number) => call<SyncServerInfo>("sync_server_start", { port: port ?? null }),
+  syncServerStop: () => call<void>("sync_server_stop"),
+  syncServerStatus: () => call<SyncServerInfo | null>("sync_server_status"),
+  syncPairingQr: (vaultUuid: string, vpnHost?: string | null) =>
+    call<PairingInfo>("sync_pairing_qr", { vaultUuid, vpnHost: vpnHost ?? null }),
+  webdavSyncVault: (url: string, username?: string, password?: string, remoteRel?: string) =>
+    call<WebDavVaultOutcome>("webdav_sync_vault", { url, username: username ?? null, password: password ?? null, remoteRel: remoteRel ?? null }),
+  webdavSyncMedia: (url: string, username?: string, password?: string, remoteDir?: string) =>
+    call<WebDavMediaOutcome>("webdav_sync_media", { url, username: username ?? null, password: password ?? null, remoteDir: remoteDir ?? null }),
+  btServerStart: (expectedClientFp: string) => call<BtServerInfo>("bt_server_start", { expectedClientFp }),
+  btServerStop: () => call<void>("bt_server_stop"),
+  btClientSync: (mac: string, expectedPeerFp: string, remoteVault?: string) =>
+    call<string>("bt_client_sync", { mac, expectedPeerFp, remoteVault: remoteVault ?? null }),
+  backupNow: (targetDir: string, maxCopies?: number) => call<BackupReport>("backup_now", { targetDir, maxCopies: maxCopies ?? null }),
+  adbReverseEnable: (serial?: string) => call<string>("adb_reverse_enable", { serial: serial ?? null }),
+  fileWatcherPoll: (folder: string) => call<string[]>("file_watcher_poll", { folder }),
+  irohNodeInfo: () => call<IrohNodeInfo>("iroh_node_info"),
+  irohNodeStart: () => call<IrohNodeInfo>("iroh_node_start"),
+  irohNodeStop: () => call<void>("iroh_node_stop"),
+  irohSyncVault: (peerNodeId: string, remoteVault?: string) =>
+    call<string>("iroh_sync_vault", { peerNodeId, remoteVault: remoteVault ?? null }),
 };

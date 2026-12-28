@@ -228,6 +228,11 @@ impl BtIdentity {
         self.public
     }
 
+    /// Копия приватного ключа (для защищённого хранения на устройстве).
+    pub fn secret_bytes(&self) -> Zeroizing<[u8; 32]> {
+        self.secret.clone()
+    }
+
     /// SHA-256 отпечаток публичного ключа (значение для `cert_sha256` в `trusted_peers.json`).
     pub fn cert_sha256(&self) -> String {
         hex::encode(Sha256::digest(self.public))
@@ -450,12 +455,21 @@ fn check_fingerprint(public_key: &[u8; 32], expected: &str) -> CoreResult<()> {
 impl InitiatorHandshake {
     /// Создать hello инициатора. `expected_peer_fp` — ожидаемый `cert_sha256` ответчика.
     pub fn start(identity: BtIdentity, expected_peer_fp: &str) -> CoreResult<(Self, Vec<u8>)> {
+        let nonce = random_nonce16()?;
+        Self::start_with_nonce(identity, nonce, expected_peer_fp)
+    }
+
+    /// То же самое с явным nonce (для платформенных клиентов/UniFFI, где nonce генерирует ОС).
+    pub fn start_with_nonce(
+        identity: BtIdentity,
+        nonce: [u8; 16],
+        expected_peer_fp: &str,
+    ) -> CoreResult<(Self, Vec<u8>)> {
         if expected_peer_fp.trim().len() != 64 {
             return Err(CoreError::InvalidFormat(
                 "cert_sha256 должен быть 64 hex-символа".into(),
             ));
         }
-        let nonce = random_nonce16()?;
         let hello = HandshakeHello {
             public_key: identity.public_key(),
             nonce,
@@ -492,6 +506,17 @@ impl ResponderHandshake {
         expected_peer_fp: &str,
         hello_bytes: &[u8],
     ) -> CoreResult<Self> {
+        let nonce = random_nonce16()?;
+        Self::accept_with_nonce(identity, expected_peer_fp, hello_bytes, nonce)
+    }
+
+    /// То же самое с явным nonce ответчика.
+    pub fn accept_with_nonce(
+        identity: BtIdentity,
+        expected_peer_fp: &str,
+        hello_bytes: &[u8],
+        nonce: [u8; 16],
+    ) -> CoreResult<Self> {
         if expected_peer_fp.trim().len() != 64 {
             return Err(CoreError::InvalidFormat(
                 "cert_sha256 должен быть 64 hex-символа".into(),
@@ -499,7 +524,6 @@ impl ResponderHandshake {
         }
         let hello = HandshakeHello::decode(hello_bytes)?;
         check_fingerprint(&hello.public_key, expected_peer_fp)?;
-        let nonce = random_nonce16()?;
         let reply = HandshakeHello {
             public_key: identity.public_key(),
             nonce,

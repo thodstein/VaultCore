@@ -249,16 +249,14 @@ impl MediaVault {
         Ok(id.to_string())
     }
 
-    /// Зашифровать поток в `.vcm` (чанки 1 МиБ, до 4 ГиБ).
-    pub fn encrypt_reader(
-        &self,
-        id: &str,
-        kind: MediaKind,
-        reader: &mut dyn Read,
-    ) -> CoreResult<VcmMeta> {
+    /// Начать потоковую запись `.vcm`: заголовок дописывается только в `finish()`,
+    /// поэтому при обрыве/отмене (Drop) временный файл удаляется и битый блоб не появляется.
+    pub fn start_stream(&self, id: &str, kind: MediaKind) -> CoreResult<VcmStreamWriter> {
         let id = Self::parse_id(id)?;
         let file_key = Zeroizing::new(random_key32()?);
-        let key_nonce = random_bytes(24)?;
+        let key_nonce_vec = random_bytes(24)?;
+        let mut key_nonce = [0u8; 24];
+        key_nonce.copy_from_slice(&key_nonce_vec);
         let base_nonce_vec = random_bytes(16)?;
         let mut base_nonce = [0u8; 16];
         base_nonce.copy_from_slice(&base_nonce_vec);
@@ -272,97 +270,41 @@ impl MediaVault {
         let mut out = File::create(&tmp_path)?;
         out.write_all(&[0u8; HEADER_SIZE])?;
 
-        let chunk_cipher = XChaCha20Poly1305::new((&*file_key).into());
-        let mut buf = Zeroizing::new(vec![0u8; CHUNK_SIZE + 1]);
-        let mut carry = 0usize;
-        let mut index: u64 = 0;
-        let mut original_size: u64 = 0;
-
-        loop {
-            let n = read_until_full(reader, &mut buf[carry..])?;
-            let total = carry + n;
-            if total == 0 {
-                break;
-            }
-            let (plain_len, is_last) = if total <= CHUNK_SIZE {
-                (total, true)
-            } else {
-                (CHUNK_SIZE, false)
-            };
-            original_size += plain_len as u64;
-            if original_size > self.max_file_size {
-                drop(out);
-                let _ = fs::remove_file(&tmp_path);
-                return Err(CoreError::InvalidFormat(format!(
-                    "файл превышает лимит {} байт",
-                    self.max_file_size
-                )));
-            }
-            let nonce_bytes = chunk_nonce(&base_nonce, index);
-            let aad = chunk_aad(index, is_last);
-            let ct = chunk_cipher
-                .encrypt(
-                    XNonce::from_slice(&nonce_bytes),
-                    Payload {
-                        msg: &buf[..plain_len],
-                        aad: &aad,
-                    },
-                )
-                .map_err(|_| CoreError::Crypto("ошибка шифрования чанка .vcm".into()))?;
-            out.write_all(&ct)?;
-            index += 1;
-            if is_last {
-                break;
-            }
-            // Последний прочитанный байт переносим в начало следующего чанка.
-            buf[0] = buf[CHUNK_SIZE];
-            carry = 1;
-        }
-
-        let chunk_count = index as u32;
-        let mut header = vec![0u8; HEADER_SIZE];
-        header[0..4].copy_from_slice(MAGIC);
-        header[4] = 1;
-        header[8..16].copy_from_slice(&original_size.to_be_bytes());
-        header[16..20].copy_from_slice(&(CHUNK_SIZE as u32).to_be_bytes());
-        header[20..24].copy_from_slice(&chunk_count.to_be_bytes());
-        header[24..48].copy_from_slice(&key_nonce);
-        header[96..112].copy_from_slice(&base_nonce);
-        header[112..120].copy_from_slice(&created_at.to_be_bytes());
-
-        // Обёртка FileKey мастер-ключом.
-        let aad = header_aad(&header[0..24], &base_nonce, created_at);
-        let wrap_cipher = XChaCha20Poly1305::new((&*self.master_key).into());
-        let wrapped = wrap_cipher
-            .encrypt(
-                XNonce::from_slice(&key_nonce),
-                Payload {
-                    msg: &*file_key,
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| CoreError::Crypto("не удалось обернуть FileKey".into()))?;
-        if wrapped.len() != 48 {
-            return Err(CoreError::Crypto(
-                "неожиданная длина обёрнутого ключа".into(),
-            ));
-        }
-        header[48..96].copy_from_slice(&wrapped);
-
-        out.seek(SeekFrom::Start(0))?;
-        out.write_all(&header)?;
-        out.sync_all()?;
-        drop(out);
-        atomic_replace(&tmp_path, &final_path)?;
-        let file_size = fs::metadata(&final_path)?.len();
-        Ok(VcmMeta {
+        Ok(VcmStreamWriter {
             id,
-            original_size,
-            chunk_size: CHUNK_SIZE as u32,
-            chunk_count,
-            file_size,
+            final_path,
+            tmp_path,
+            out: Some(out),
+            master_key: self.master_key.clone(),
+            max_file_size: self.max_file_size,
+            file_key,
+            key_nonce,
+            base_nonce,
             created_at,
+            index: 0,
+            original_size: 0,
+            buf: Zeroizing::new(Vec::with_capacity(CHUNK_SIZE)),
+            finished: false,
         })
+    }
+
+    /// Зашифровать поток в `.vcm` (чанки 1 МиБ, до 4 ГиБ).
+    pub fn encrypt_reader(
+        &self,
+        id: &str,
+        kind: MediaKind,
+        reader: &mut dyn Read,
+    ) -> CoreResult<VcmMeta> {
+        let mut writer = self.start_stream(id, kind)?;
+        let mut buf = Zeroizing::new(vec![0u8; CHUNK_SIZE]);
+        loop {
+            let n = read_until_full(reader, &mut buf[..])?;
+            if n == 0 {
+                break;
+            }
+            writer.push(&buf[..n])?;
+        }
+        writer.finish()
     }
 
     /// Зашифровать срез байтов в памяти.
@@ -749,6 +691,164 @@ impl MediaVault {
     }
 }
 
+/// Потоковый писатель `.vcm`: принимает произвольные порции открытых данных
+/// (например, из камеры/сокета/пайпа) и шифрует их чанками по 1 МиБ без буферизации
+/// файла на диске. Завершается атомарной публикацией заголовка и файла.
+pub struct VcmStreamWriter {
+    id: String,
+    final_path: PathBuf,
+    tmp_path: PathBuf,
+    out: Option<File>,
+    master_key: Zeroizing<[u8; 32]>,
+    max_file_size: u64,
+    file_key: Zeroizing<[u8; 32]>,
+    key_nonce: [u8; 24],
+    base_nonce: [u8; 16],
+    created_at: u64,
+    index: u64,
+    original_size: u64,
+    buf: Zeroizing<Vec<u8>>,
+    finished: bool,
+}
+
+impl VcmStreamWriter {
+    fn encrypt_and_write(&mut self, plain: &[u8], is_last: bool) -> CoreResult<()> {
+        let cipher = XChaCha20Poly1305::new((&*self.file_key).into());
+        let nonce_bytes = chunk_nonce(&self.base_nonce, self.index);
+        let aad = chunk_aad(self.index, is_last);
+        let ct = cipher
+            .encrypt(
+                XNonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: plain,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| CoreError::Crypto("ошибка шифрования чанка .vcm".into()))?;
+        let out = self
+            .out
+            .as_mut()
+            .ok_or_else(|| CoreError::InvalidFormat("поток .vcm уже закрыт".into()))?;
+        out.write_all(&ct)?;
+        self.index += 1;
+        Ok(())
+    }
+
+    /// Добавить порцию открытых данных. Полные чанки уходят на диск сразу.
+    pub fn push(&mut self, mut data: &[u8]) -> CoreResult<()> {
+        if self.finished {
+            return Err(CoreError::InvalidFormat("поток .vcm уже завершён".into()));
+        }
+        let new_size = self
+            .original_size
+            .checked_add(self.buf.len() as u64)
+            .and_then(|v| v.checked_add(data.len() as u64))
+            .ok_or_else(|| CoreError::InvalidFormat("переполнение размера .vcm".into()))?;
+        if new_size > self.max_file_size {
+            self.abort();
+            return Err(CoreError::InvalidFormat(format!(
+                "файл превышает лимит {} байт",
+                self.max_file_size
+            )));
+        }
+        while !data.is_empty() {
+            // Держим в буфере максимум CHUNK_SIZE+1 байт: лишний байт доказывает,
+            // что предыдущий чанк не последний, и переносится в начало следующего.
+            let room = (CHUNK_SIZE + 1) - self.buf.len();
+            let take = room.min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.buf.len() > CHUNK_SIZE {
+                let extra = self.buf[CHUNK_SIZE];
+                let chunk = Zeroizing::new(self.buf[..CHUNK_SIZE].to_vec());
+                self.encrypt_and_write(&chunk, false)?;
+                self.original_size += CHUNK_SIZE as u64;
+                drop(chunk);
+                self.buf.clear();
+                self.buf.push(extra);
+            }
+        }
+        Ok(())
+    }
+
+    /// Завершить запись: зашифровать последний чанк, записать заголовок и атомарно опубликовать файл.
+    pub fn finish(mut self) -> CoreResult<VcmMeta> {
+        if self.finished {
+            return Err(CoreError::InvalidFormat("поток .vcm уже завершён".into()));
+        }
+        let pending = std::mem::take(&mut *self.buf);
+        let chunk_cipher_result = if pending.is_empty() {
+            Ok(())
+        } else {
+            self.encrypt_and_write(&pending, true)
+        };
+        // Zeroizing-буфер `pending` затрётся при выходе из функции.
+        chunk_cipher_result?;
+        self.original_size += pending.len() as u64;
+        let chunk_count = u32::try_from(self.index)
+            .map_err(|_| CoreError::InvalidFormat("слишком много чанков .vcm".into()))?;
+
+        let mut header = vec![0u8; HEADER_SIZE];
+        header[0..4].copy_from_slice(MAGIC);
+        header[4] = 1;
+        header[8..16].copy_from_slice(&self.original_size.to_be_bytes());
+        header[16..20].copy_from_slice(&(CHUNK_SIZE as u32).to_be_bytes());
+        header[20..24].copy_from_slice(&chunk_count.to_be_bytes());
+        header[24..48].copy_from_slice(&self.key_nonce);
+        header[96..112].copy_from_slice(&self.base_nonce);
+        header[112..120].copy_from_slice(&self.created_at.to_be_bytes());
+
+        let aad = header_aad(&header[0..24], &self.base_nonce, self.created_at);
+        let wrap_cipher = XChaCha20Poly1305::new((&*self.master_key).into());
+        let wrapped = wrap_cipher
+            .encrypt(
+                XNonce::from_slice(&self.key_nonce),
+                Payload {
+                    msg: &*self.file_key,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| CoreError::Crypto("не удалось обернуть FileKey".into()))?;
+        if wrapped.len() != 48 {
+            return Err(CoreError::Crypto(
+                "неожиданная длина обёрнутого ключа".into(),
+            ));
+        }
+        header[48..96].copy_from_slice(&wrapped);
+
+        if let Some(mut out) = self.out.take() {
+            out.seek(SeekFrom::Start(0))?;
+            out.write_all(&header)?;
+            out.sync_all()?;
+        }
+        atomic_replace(&self.tmp_path, &self.final_path)?;
+        self.finished = true;
+        let file_size = fs::metadata(&self.final_path)?.len();
+        Ok(VcmMeta {
+            id: self.id.clone(),
+            original_size: self.original_size,
+            chunk_size: CHUNK_SIZE as u32,
+            chunk_count,
+            file_size,
+            created_at: self.created_at,
+        })
+    }
+
+    fn abort(&mut self) {
+        self.out.take();
+        let _ = fs::remove_file(&self.tmp_path);
+        self.finished = true;
+    }
+}
+
+impl Drop for VcmStreamWriter {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.abort();
+        }
+    }
+}
+
 fn random_key32() -> CoreResult<[u8; 32]> {
     let bytes = random_bytes(32)?;
     let mut key = [0u8; 32];
@@ -1035,5 +1135,58 @@ mod tests {
         assert!(vault
             .encrypt_bytes(&id, MediaKind::Other, &big[..1024 * 1024])
             .is_ok());
+    }
+
+    #[test]
+    fn streaming_writer_handles_arbitrary_push_sizes_and_abort() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = MediaVault::open(dir.path().join("mv"), key(11)).unwrap();
+        let id = Uuid::new_v4().to_string();
+        // 2*CHUNK_SIZE + 777 байт, пушим порциями 1, 7, 4096, остаток.
+        let size = CHUNK_SIZE * 2 + 777;
+        let data: Vec<u8> = (0..size).map(|i| ((i * 17 + 3) % 256) as u8).collect();
+        let mut w = vault.start_stream(&id, MediaKind::Video).unwrap();
+        let mut pos = 0usize;
+        for step in [1usize, 7, 4096, 65536, 1] {
+            if pos >= size {
+                break;
+            }
+            let end = (pos + step).min(size);
+            w.push(&data[pos..end]).unwrap();
+            pos = end;
+        }
+        while pos < size {
+            let end = (pos + 333_333).min(size);
+            w.push(&data[pos..end]).unwrap();
+            pos = end;
+        }
+        let meta = w.finish().unwrap();
+        assert_eq!(meta.chunk_count, 3);
+        assert_eq!(meta.original_size, size as u64);
+        assert_eq!(vault.decrypt_all(&id).unwrap().as_slice(), data.as_slice());
+        assert!(vault.read_range(&id, CHUNK_SIZE as u64 - 2, 4).is_ok());
+
+        // Точное кратное CHUNK_SIZE: последний полный чанк помечается is_last.
+        let id2 = Uuid::new_v4().to_string();
+        let exact = vec![9u8; CHUNK_SIZE];
+        let mut w2 = vault.start_stream(&id2, MediaKind::Photo).unwrap();
+        w2.push(&exact[..10]).unwrap();
+        w2.push(&exact[10..]).unwrap();
+        let m2 = w2.finish().unwrap();
+        assert_eq!(m2.chunk_count, 1);
+        assert_eq!(
+            vault.decrypt_all(&id2).unwrap().as_slice(),
+            exact.as_slice()
+        );
+
+        // Обрыв без finish() не оставляет временных и финальных файлов.
+        let id3 = Uuid::new_v4().to_string();
+        {
+            let mut w3 = vault.start_stream(&id3, MediaKind::Photo).unwrap();
+            w3.push(b"partial").unwrap();
+        }
+        assert!(!vault.root().join(format!("{id3}.vcm.tmp")).exists());
+        assert!(!vault.root().join(format!("{id3}.photo.vcm")).exists());
+        assert!(vault.meta(&id3).is_err());
     }
 }

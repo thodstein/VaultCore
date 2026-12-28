@@ -6,12 +6,15 @@ use crate::error::CoreError;
 use crate::generator::{
     generate_passphrase, generate_password, PassphraseLanguage, PassphraseOptions, PasswordOptions,
 };
-use crate::kdbx::{EntryInput, EntryView, Vault};
+use crate::kdbx::{decoy_path_for, EntryInput, EntryView, Vault};
+use crate::media_vault::{MediaVault, VcmStreamWriter};
 use crate::ocr_parser::parse_ocr_text;
 use crate::schema::*;
+use crate::sync_bt_frame::{BtIdentity, BtSecureChannel, InitiatorHandshake, Opcode};
 use crate::totp::parse_otpauth;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Ошибка, пересекающая FFI-границу.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -111,6 +114,8 @@ pub struct FfiVaultInfo {
     pub group_count: u32,
     pub deleted_count: u32,
     pub size_bytes: u64,
+    /// true, если открыта ложная (Duress) база — реальный Медиа-сейф скрыт.
+    pub is_decoy: bool,
 }
 
 /// Результат слияния.
@@ -135,6 +140,9 @@ fn doc_type_name(t: crate::ocr_parser::OcrDocType) -> String {
 #[derive(uniffi::Object)]
 pub struct VaultCoreEngine {
     inner: Mutex<Option<Vault>>,
+    real_path: Mutex<Option<String>>,
+    requested_path: Mutex<Option<String>>,
+    decoy: AtomicBool,
 }
 
 impl Default for VaultCoreEngine {
@@ -149,6 +157,9 @@ impl VaultCoreEngine {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(None),
+            real_path: Mutex::new(None),
+            requested_path: Mutex::new(None),
+            decoy: AtomicBool::new(false),
         }
     }
 
@@ -182,10 +193,19 @@ impl VaultCoreEngine {
             message: "блокировка состояния ядра".into(),
         })?;
         *guard = Some(reopened);
+        if let Ok(mut p) = self.real_path.lock() {
+            *p = Some(path.clone());
+        }
+        if let Ok(mut p) = self.requested_path.lock() {
+            *p = Some(path);
+        }
+        self.decoy.store(false, Ordering::SeqCst);
         Ok(())
     }
 
-    /// Открыть существующую базу.
+    /// Открыть существующую базу. Если пароль не подходит к основной базе,
+    /// проверяется ложная (Duress) база `<name>-decoy.kdbx` рядом: её пароль открывает
+    /// изолированное хранилище, а реальный `media-vault/` остаётся скрыт (`is_decoy=true`).
     pub fn open_vault(
         &self,
         path: String,
@@ -196,11 +216,31 @@ impl VaultCoreEngine {
             Some(p) if !p.is_empty() => Some(std::fs::read(p)?),
             _ => None,
         };
-        let vault = Vault::open(&path, &password, kf.as_deref()).map_err(FfiError::from)?;
+        let (vault, opened_path, is_decoy) = match Vault::open(&path, &password, kf.as_deref()) {
+            Ok(v) => (v, path.clone(), false),
+            Err(real_err) => {
+                let decoy_path = decoy_path_for(std::path::Path::new(&path));
+                if decoy_path.is_file() {
+                    match Vault::open(&decoy_path, &password, kf.as_deref()) {
+                        Ok(v) => (v, decoy_path.to_string_lossy().to_string(), true),
+                        Err(_) => return Err(FfiError::from(real_err)),
+                    }
+                } else {
+                    return Err(FfiError::from(real_err));
+                }
+            }
+        };
         let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
             message: "блокировка состояния ядра".into(),
         })?;
         *guard = Some(vault);
+        if let Ok(mut p) = self.real_path.lock() {
+            *p = Some(opened_path);
+        }
+        if let Ok(mut p) = self.requested_path.lock() {
+            *p = Some(path);
+        }
+        self.decoy.store(is_decoy, Ordering::SeqCst);
         Ok(())
     }
 
@@ -209,10 +249,110 @@ impl VaultCoreEngine {
         if let Ok(mut guard) = self.inner.lock() {
             *guard = None;
         }
+        if let Ok(mut p) = self.real_path.lock() {
+            *p = None;
+        }
+        if let Ok(mut p) = self.requested_path.lock() {
+            *p = None;
+        }
+        self.decoy.store(false, Ordering::SeqCst);
     }
 
     pub fn is_open(&self) -> bool {
         self.inner.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+
+    /// Открыта ли ложная (Duress) база.
+    pub fn is_decoy(&self) -> bool {
+        self.decoy.load(Ordering::SeqCst)
+    }
+
+    /// Создать ложную базу `vault-decoy.kdbx` рядом с основной (для Duress Password).
+    /// Возвращает путь к созданному файлу.
+    pub fn create_decoy_vault(&self, decoy_password: String) -> Result<String, FfiError> {
+        if decoy_password.is_empty() {
+            return Err(FfiError::Message {
+                message: "пароль ложной базы не может быть пустым".into(),
+            });
+        }
+        if self.is_decoy() {
+            return Err(FfiError::Message {
+                message: "нельзя создать ложную базу из ложной базы".into(),
+            });
+        }
+        let real = self
+            .requested_path
+            .lock()
+            .map_err(|_| FfiError::Message {
+                message: "блокировка состояния ядра".into(),
+            })?
+            .clone()
+            .ok_or_else(|| FfiError::Message {
+                message: "сначала откройте основную базу".into(),
+            })?;
+        let decoy_path = decoy_path_for(std::path::Path::new(&real));
+        let vault = Vault::create(
+            &decoy_path,
+            &decoy_password,
+            None,
+            crate::kdbx::CipherChoice::Aes256Cbc,
+            crate::kdbx::Argon2Params::default(),
+        )
+        .map_err(FfiError::from)?;
+        vault.save_atomic().map_err(FfiError::from)?;
+        Ok(decoy_path.to_string_lossy().to_string())
+    }
+
+    /// Удалить ложную базу (если она есть).
+    pub fn remove_decoy_vault(&self) -> Result<bool, FfiError> {
+        let real = self
+            .requested_path
+            .lock()
+            .map_err(|_| FfiError::Message {
+                message: "блокировка состояния ядра".into(),
+            })?
+            .clone()
+            .ok_or_else(|| FfiError::Message {
+                message: "сначала откройте основную базу".into(),
+            })?;
+        let decoy_path = decoy_path_for(std::path::Path::new(&real));
+        if decoy_path.is_file() {
+            std::fs::remove_file(&decoy_path)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Слить другую KDBX-базу из байтов в открытую (pull/409 → merge), затем атомарно сохранить.
+    pub fn merge_bytes(&self, other_kdbx: Vec<u8>) -> Result<FfiMergeStats, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        let stats = vault.merge_bytes(&other_kdbx).map_err(FfiError::from)?;
+        vault.save_atomic().map_err(FfiError::from)?;
+        Ok(FfiMergeStats {
+            entries_added: stats.entries_added as u32,
+            entries_updated: stats.entries_updated as u32,
+            entries_removed_zombie: stats.entries_removed_zombie as u32,
+            conflicts_preserved: stats.conflicts_preserved as u32,
+            groups_added: stats.groups_added as u32,
+            deleted_objects: stats.deleted_objects as u32,
+        })
+    }
+
+    /// Получить текущую базу в виде KDBX-байтов (для push без чтения файла в Kotlin).
+    pub fn export_bytes(&self) -> Result<Vec<u8>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_ref().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        Ok(vault.to_kdbx_bytes().map_err(FfiError::from)?.to_vec())
     }
 
     /// Список записей.
@@ -290,6 +430,33 @@ impl VaultCoreEngine {
             input.fields.insert(F_NOTES.into(), notes);
         }
         let view = vault.create_entry(&input).map_err(FfiError::from)?;
+        Ok(view.uuid)
+    }
+
+    /// Создать запись с произвольным набором полей `KDBX_SCHEMA` (карты, документы, passkeys).
+    pub fn create_entry_with_fields(
+        &self,
+        fields: HashMap<String, String>,
+        entry_type: Option<String>,
+        group_path: Vec<String>,
+    ) -> Result<String, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        let input = EntryInput {
+            fields: fields.into_iter().collect(),
+            tags: Vec::new(),
+            group_path,
+            group_uuid: None,
+            uuid: None,
+            entry_type,
+            favorite: false,
+        };
+        let view = vault.create_entry(&input).map_err(FfiError::from)?;
+        vault.save_atomic().map_err(FfiError::from)?;
         Ok(view.uuid)
     }
 
@@ -400,6 +567,7 @@ impl VaultCoreEngine {
             group_count: i.group_count as u32,
             deleted_count: i.deleted_count as u32,
             size_bytes: i.size_bytes,
+            is_decoy: self.decoy.load(Ordering::SeqCst),
         })
     }
 
@@ -535,12 +703,14 @@ fn parse_master_key(hex_key: &str) -> Result<[u8; 32], FfiError> {
     Ok(key)
 }
 
-fn open_media(
-    root: &str,
-    master_key_hex: &str,
-) -> Result<crate::media_vault::MediaVault, FfiError> {
+fn open_media(root: &str, master_key_hex: &str, profile: &str) -> Result<MediaVault, FfiError> {
     let key = parse_master_key(master_key_hex)?;
-    crate::media_vault::MediaVault::open_real(root, key).map_err(FfiError::from)
+    let profile = if profile.trim().is_empty() {
+        "real"
+    } else {
+        profile.trim()
+    };
+    MediaVault::open_profile(root, profile, key).map_err(FfiError::from)
 }
 
 fn parse_media_kind(kind: &str) -> crate::media_vault::MediaKind {
@@ -551,10 +721,15 @@ fn parse_media_kind(kind: &str) -> crate::media_vault::MediaKind {
     }
 }
 
-/// Список медиа-блобов в реальном каталоге `root/media-vault`.
+/// Список медиа-блобов в каталоге профиля (`profile="real"` → `root/media-vault`,
+/// иной профиль → изолированный `root/media-decoy-<profile>`).
 #[uniffi::export]
-pub fn media_list(root: String, master_key_hex: String) -> Result<Vec<FfiMediaMeta>, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+pub fn media_list(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+) -> Result<Vec<FfiMediaMeta>, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let mut out = Vec::new();
     for m in vault.list_media().map_err(FfiError::from)? {
         let kind = if vault.root().join(format!("{}.photo.vcm", m.id)).exists() {
@@ -581,11 +756,12 @@ pub fn media_list(root: String, master_key_hex: String) -> Result<Vec<FfiMediaMe
 pub fn media_read_range(
     root: String,
     master_key_hex: String,
+    profile: String,
     id: String,
     offset: u64,
     len: u32,
 ) -> Result<Vec<u8>, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let data = vault
         .read_range(&id, offset, len as usize)
         .map_err(FfiError::from)?;
@@ -597,11 +773,12 @@ pub fn media_read_range(
 pub fn media_encrypt_file(
     root: String,
     master_key_hex: String,
+    profile: String,
     id: String,
     kind: String,
     source_path: String,
 ) -> Result<FfiMediaMeta, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let meta = crate::media_vault::import_file(
         &vault,
         &id,
@@ -624,11 +801,12 @@ pub fn media_encrypt_file(
 pub fn media_encrypt_bytes(
     root: String,
     master_key_hex: String,
+    profile: String,
     id: String,
     kind: String,
     data: Vec<u8>,
 ) -> Result<FfiMediaMeta, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let meta = vault
         .encrypt_bytes(&id, parse_media_kind(&kind), &data)
         .map_err(FfiError::from)?;
@@ -647,10 +825,11 @@ pub fn media_encrypt_bytes(
 pub fn media_put_preview(
     root: String,
     master_key_hex: String,
+    profile: String,
     id: String,
     webp_bytes: Vec<u8>,
 ) -> Result<(), FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     vault.put_preview(&id, &webp_bytes).map_err(FfiError::from)
 }
 
@@ -659,17 +838,22 @@ pub fn media_put_preview(
 pub fn media_get_preview(
     root: String,
     master_key_hex: String,
+    profile: String,
     id: String,
 ) -> Result<Vec<u8>, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let data = vault.get_preview(&id).map_err(FfiError::from)?;
     Ok(data.to_vec())
 }
 
 /// Очистить кэш превью; возвращает число удалённых файлов.
 #[uniffi::export]
-pub fn media_clear_previews(root: String, master_key_hex: String) -> Result<u32, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+pub fn media_clear_previews(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+) -> Result<u32, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     vault
         .clear_previews()
         .map(|n| n as u32)
@@ -678,8 +862,12 @@ pub fn media_clear_previews(root: String, master_key_hex: String) -> Result<u32,
 
 /// Статистика Storage Dashboard (JSON).
 #[uniffi::export]
-pub fn media_storage_stats_json(root: String, master_key_hex: String) -> Result<String, FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+pub fn media_storage_stats_json(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+) -> Result<String, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     let stats = vault.storage_stats().map_err(FfiError::from)?;
     serde_json::to_string(&stats).map_err(|e| FfiError::Message {
         message: e.to_string(),
@@ -688,9 +876,73 @@ pub fn media_storage_stats_json(root: String, master_key_hex: String) -> Result<
 
 /// Удалить медиа-блоб.
 #[uniffi::export]
-pub fn media_remove(root: String, master_key_hex: String, id: String) -> Result<(), FfiError> {
-    let vault = open_media(&root, &master_key_hex)?;
+pub fn media_remove(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+    id: String,
+) -> Result<(), FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
     vault.remove(&id).map_err(FfiError::from)
+}
+
+/// Потоковый писатель `.vcm` для защищённой камеры/видеозаписи (UniFFI Object).
+#[derive(uniffi::Object)]
+pub struct FfiMediaWriter {
+    state: Mutex<Option<VcmStreamWriter>>,
+    kind: String,
+}
+
+#[uniffi::export]
+impl FfiMediaWriter {
+    /// Добавить порцию открытых данных (кадр/пакет видео) — шифруется чанками по 1 МиБ.
+    pub fn append(&self, data: Vec<u8>) -> Result<(), FfiError> {
+        let mut guard = self.state.lock().map_err(|_| FfiError::Message {
+            message: "блокировка писателя .vcm".into(),
+        })?;
+        let writer = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "поток .vcm уже завершён".into(),
+        })?;
+        writer.push(&data).map_err(FfiError::from)
+    }
+
+    /// Завершить запись, опубликовать `.vcm` и вернуть метаданные.
+    pub fn finish(&self) -> Result<FfiMediaMeta, FfiError> {
+        let mut guard = self.state.lock().map_err(|_| FfiError::Message {
+            message: "блокировка писателя .vcm".into(),
+        })?;
+        let writer = guard.take().ok_or_else(|| FfiError::Message {
+            message: "поток .vcm уже завершён".into(),
+        })?;
+        let meta = writer.finish().map_err(FfiError::from)?;
+        Ok(FfiMediaMeta {
+            id: meta.id,
+            kind: self.kind.clone(),
+            original_size: meta.original_size,
+            chunk_count: meta.chunk_count,
+            file_size: meta.file_size,
+            created_at: meta.created_at,
+        })
+    }
+}
+
+/// Начать потоковую запись `.vcm` (защищённая камера: кадры/видео сразу в шифрованный поток).
+#[uniffi::export]
+pub fn media_writer_start(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+    id: String,
+    kind: String,
+) -> Result<Arc<FfiMediaWriter>, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
+    let writer = vault
+        .start_stream(&id, parse_media_kind(&kind))
+        .map_err(FfiError::from)?;
+    Ok(Arc::new(FfiMediaWriter {
+        state: Mutex::new(Some(writer)),
+        kind,
+    }))
 }
 
 /// Текущий OTP-код из полей записи (без парсинга URI на стороне Kotlin).
@@ -699,6 +951,165 @@ pub fn totp_code(otpauth_uri: String, unix_time: u64) -> Result<String, FfiError
     parse_otpauth(&otpauth_uri)
         .and_then(|a| a.code_at(unix_time))
         .map_err(FfiError::from)
+}
+
+// ===================== Bluetooth E2E (VCBT/VCE1) для Kotlin-клиента =====================
+
+/// Расшифрованный VCBT-кадр для Kotlin.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiBtFrame {
+    pub opcode: u8,
+    pub seq: u32,
+    pub payload: Vec<u8>,
+}
+
+/// Зашифрованный E2E-канал поверх RFCOMM (обёртка над `BtSecureChannel`).
+#[derive(uniffi::Object)]
+pub struct FfiBtChannel {
+    inner: Mutex<BtSecureChannel>,
+}
+
+#[uniffi::export]
+impl FfiBtChannel {
+    /// Зашифровать VCBT-кадр в конверт `VCE1` (далее 4-байтный BE префикс длины + конверт).
+    pub fn seal(&self, opcode: u8, seq: u32, payload: Vec<u8>) -> Result<Vec<u8>, FfiError> {
+        let op = Opcode::from_u8(opcode).map_err(FfiError::from)?;
+        let frame = crate::sync_bt_frame::BtFrame::new(op, seq, payload);
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка BT-канала".into(),
+        })?;
+        guard.seal_frame(&frame).map_err(FfiError::from)
+    }
+
+    /// Расшифровать и проверить конверт `VCE1`; возвращает VCBT-кадр.
+    pub fn open(&self, blob: Vec<u8>) -> Result<FfiBtFrame, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка BT-канала".into(),
+        })?;
+        let frame = guard.open_frame(&blob).map_err(FfiError::from)?;
+        Ok(FfiBtFrame {
+            opcode: frame.opcode.as_u8(),
+            seq: frame.seq_no,
+            payload: frame.payload,
+        })
+    }
+}
+
+/// Ответ серверной стороны рукопожатия (reply + канал).
+#[derive(uniffi::Record)]
+pub struct FfiBtAccept {
+    pub reply: Vec<u8>,
+    pub channel: Arc<FfiBtChannel>,
+}
+
+fn parse_secret_hex(secret_hex: &str) -> Result<BtIdentity, FfiError> {
+    let bytes = hex::decode(secret_hex.trim()).map_err(|e| FfiError::Message {
+        message: format!("hex приватного ключа BT: {e}"),
+    })?;
+    if bytes.len() != 32 {
+        return Err(FfiError::Message {
+            message: "приватный ключ BT должен быть 32 байта (64 hex-символа)".into(),
+        });
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&bytes);
+    Ok(BtIdentity::from_secret_bytes(arr))
+}
+
+fn parse_nonce16(nonce: &[u8]) -> Result<[u8; 16], FfiError> {
+    if nonce.len() != 16 {
+        return Err(FfiError::Message {
+            message: "nonce рукопожатия должен быть 16 байт".into(),
+        });
+    }
+    let mut n = [0u8; 16];
+    n.copy_from_slice(nonce);
+    Ok(n)
+}
+
+/// Сгенерировать статическую X25519-идентичность BT (hex приватного ключа).
+#[uniffi::export]
+pub fn bt_generate_identity() -> Result<String, FfiError> {
+    let id = BtIdentity::generate().map_err(FfiError::from)?;
+    Ok(hex::encode(id.secret_bytes().as_ref()))
+}
+
+/// Публичный ключ X25519 по приватному (hex).
+#[uniffi::export]
+pub fn bt_public_key(secret_hex: String) -> Result<Vec<u8>, FfiError> {
+    Ok(parse_secret_hex(&secret_hex)?.public_key().to_vec())
+}
+
+/// SHA-256 отпечаток публичного ключа (`cert_sha256` для pinning).
+#[uniffi::export]
+pub fn bt_fingerprint(public_key: Vec<u8>) -> Result<String, FfiError> {
+    if public_key.len() != 32 {
+        return Err(FfiError::Message {
+            message: "публичный ключ BT должен быть 32 байта".into(),
+        });
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&public_key);
+    Ok(crate::sync_bt_session::fingerprint_of_public_key(&arr))
+}
+
+/// Собрать 56-байтное приветствие `VCHE` с явным nonce.
+#[uniffi::export]
+pub fn bt_encode_hello(public_key: Vec<u8>, nonce: Vec<u8>) -> Result<Vec<u8>, FfiError> {
+    if public_key.len() != 32 {
+        return Err(FfiError::Message {
+            message: "публичный ключ BT должен быть 32 байта".into(),
+        });
+    }
+    let mut pk = [0u8; 32];
+    pk.copy_from_slice(&public_key);
+    let n = parse_nonce16(&nonce)?;
+    Ok(crate::sync_bt_session::make_hello_with_nonce(pk, n))
+}
+
+/// Инициатор (телефон): завершить рукопожатие по 56-байтному ответу сервера.
+#[uniffi::export]
+pub fn bt_initiator_channel(
+    secret_hex: String,
+    nonce: Vec<u8>,
+    expected_peer_fp: String,
+    reply_bytes: Vec<u8>,
+) -> Result<Arc<FfiBtChannel>, FfiError> {
+    let identity = parse_secret_hex(&secret_hex)?;
+    let n = parse_nonce16(&nonce)?;
+    let (handshake, _hello) = InitiatorHandshake::start_with_nonce(identity, n, &expected_peer_fp)
+        .map_err(FfiError::from)?;
+    let channel = handshake.finish(&reply_bytes).map_err(FfiError::from)?;
+    Ok(Arc::new(FfiBtChannel {
+        inner: Mutex::new(channel),
+    }))
+}
+
+/// Ответчик (сервер): принять 56-байтный hello клиента и получить reply + канал.
+#[uniffi::export]
+pub fn bt_responder_accept(
+    secret_hex: String,
+    nonce: Vec<u8>,
+    expected_peer_fp: String,
+    hello_bytes: Vec<u8>,
+) -> Result<FfiBtAccept, FfiError> {
+    let identity = parse_secret_hex(&secret_hex)?;
+    let n = parse_nonce16(&nonce)?;
+    let handshake = crate::sync_bt_frame::ResponderHandshake::accept_with_nonce(
+        identity,
+        &expected_peer_fp,
+        &hello_bytes,
+        n,
+    )
+    .map_err(FfiError::from)?;
+    let reply = handshake.reply_bytes().to_vec();
+    let channel = handshake.into_channel();
+    Ok(FfiBtAccept {
+        reply,
+        channel: Arc::new(FfiBtChannel {
+            inner: Mutex::new(channel),
+        }),
+    })
 }
 
 #[cfg(test)]
@@ -714,6 +1125,7 @@ mod tests {
         let meta = media_encrypt_bytes(
             root.clone(),
             key.clone(),
+            "real".into(),
             id.clone(),
             "photo".into(),
             b"hello media ffi".to_vec(),
@@ -721,31 +1133,174 @@ mod tests {
         .unwrap();
         assert_eq!(meta.original_size, 15);
         assert_eq!(meta.kind, "photo");
-        let range = media_read_range(root.clone(), key.clone(), id.clone(), 6, 5).unwrap();
+        let range =
+            media_read_range(root.clone(), key.clone(), "real".into(), id.clone(), 6, 5).unwrap();
         assert_eq!(range, b"media");
-        let list = media_list(root.clone(), key.clone()).unwrap();
+        let list = media_list(root.clone(), key.clone(), "real".into()).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].kind, "photo");
         media_put_preview(
             root.clone(),
             key.clone(),
+            "real".into(),
             id.clone(),
             b"webp-preview".to_vec(),
         )
         .unwrap();
         assert_eq!(
-            media_get_preview(root.clone(), key.clone(), id.clone()).unwrap(),
+            media_get_preview(root.clone(), key.clone(), "real".into(), id.clone()).unwrap(),
             b"webp-preview"
         );
-        let stats: serde_json::Value =
-            serde_json::from_str(&media_storage_stats_json(root.clone(), key.clone()).unwrap())
-                .unwrap();
+        let stats: serde_json::Value = serde_json::from_str(
+            &media_storage_stats_json(root.clone(), key.clone(), "real".into()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(stats["photo_files"], 1);
-        assert_eq!(media_clear_previews(root.clone(), key.clone()).unwrap(), 1);
-        media_remove(root.clone(), key.clone(), id.clone()).unwrap();
-        assert!(media_list(root, key).unwrap().is_empty());
+        // Потоковый писатель .vcm (защищённая камера).
+        let stream_id = uuid::Uuid::new_v4().to_string();
+        let writer = media_writer_start(
+            root.clone(),
+            key.clone(),
+            "real".into(),
+            stream_id.clone(),
+            "video".into(),
+        )
+        .unwrap();
+        writer.append(vec![1u8; 600_000]).unwrap();
+        writer.append(vec![2u8; 600_000]).unwrap();
+        let stream_meta = writer.finish().unwrap();
+        assert_eq!(stream_meta.original_size, 1_200_000);
+        assert_eq!(stream_meta.chunk_count, 2);
+        let got = media_read_range(
+            root.clone(),
+            key.clone(),
+            "real".into(),
+            stream_id.clone(),
+            600_000,
+            4,
+        )
+        .unwrap();
+        assert_eq!(got, vec![2u8; 4]);
+        // Профиль decoy полностью изолирован от real.
+        let decoy_list = media_list(root.clone(), key.clone(), "decoy".into()).unwrap();
+        assert!(decoy_list.is_empty());
+        assert_eq!(
+            media_clear_previews(root.clone(), key.clone(), "real".into()).unwrap(),
+            1
+        );
+        media_remove(root.clone(), key.clone(), "real".into(), id.clone()).unwrap();
+        media_remove(root, key, "real".into(), stream_id).unwrap();
         // Неверный ключ / ключ неверной длины.
-        assert!(media_list(dir.path().to_string_lossy().to_string(), "zz".into()).is_err());
+        assert!(media_list(
+            dir.path().to_string_lossy().to_string(),
+            "zz".into(),
+            "real".into()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn engine_merge_bytes_duress_and_bt_ffi() {
+        let dir = tempfile::tempdir().unwrap();
+        let a_path = dir.path().join("vault.kdbx");
+        let b_path = dir.path().join("other.kdbx");
+        let engine = VaultCoreEngine::new();
+        engine
+            .create_vault(
+                a_path.to_string_lossy().to_string(),
+                "Real-Master-Pw-1".into(),
+                None,
+            )
+            .unwrap();
+        engine
+            .create_entry(
+                "A".into(),
+                "u".into(),
+                "p".into(),
+                "".into(),
+                "".into(),
+                None,
+                vec![],
+            )
+            .unwrap();
+        engine.save().unwrap();
+        // Создаём вторую базу тем же паролем и добавляем запись B.
+        let other = Vault::create(
+            &b_path,
+            "Real-Master-Pw-1",
+            None,
+            crate::kdbx::CipherChoice::Aes256Cbc,
+            crate::kdbx::Argon2Params {
+                memory_bytes: 1024 * 1024,
+                iterations: 2,
+                parallelism: 1,
+            },
+        )
+        .unwrap();
+        other.save_atomic().unwrap();
+        drop(other);
+        let eng2 = VaultCoreEngine::new();
+        eng2.open_vault(
+            b_path.to_string_lossy().to_string(),
+            "Real-Master-Pw-1".into(),
+            None,
+        )
+        .unwrap();
+        eng2.create_entry(
+            "B".into(),
+            "u".into(),
+            "p".into(),
+            "".into(),
+            "".into(),
+            None,
+            vec![],
+        )
+        .unwrap();
+        eng2.save().unwrap();
+        let remote = eng2.export_bytes().unwrap();
+        let stats = engine.merge_bytes(remote).unwrap();
+        assert_eq!(stats.entries_added, 1);
+        let titles: Vec<String> = engine
+            .list_entries()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.title)
+            .collect();
+        assert!(titles.contains(&"A".to_string()));
+        assert!(titles.contains(&"B".to_string()));
+
+        // Duress: создаём ложную базу и открываем её паролем.
+        let decoy_path = engine.create_decoy_vault("Decoy-Pw-2".into()).unwrap();
+        assert!(std::path::Path::new(&decoy_path).is_file());
+        let decoy_engine = VaultCoreEngine::new();
+        decoy_engine
+            .open_vault(
+                a_path.to_string_lossy().to_string(),
+                "Decoy-Pw-2".into(),
+                None,
+            )
+            .unwrap();
+        assert!(decoy_engine.is_decoy());
+        assert!(decoy_engine.list_entries().unwrap().is_empty());
+        assert!(decoy_engine.vault_info().unwrap().is_decoy);
+        assert!(decoy_engine.remove_decoy_vault().unwrap());
+
+        // BT FFI: рукопожатие и обмен кадром.
+        let sec_a = bt_generate_identity().unwrap();
+        let sec_b = bt_generate_identity().unwrap();
+        let pub_a = bt_public_key(sec_a.clone()).unwrap();
+        let pub_b = bt_public_key(sec_b.clone()).unwrap();
+        let fp_a = bt_fingerprint(pub_a.clone()).unwrap();
+        let fp_b = bt_fingerprint(pub_b.clone()).unwrap();
+        let hello_a = bt_encode_hello(pub_a.clone(), vec![1u8; 16]).unwrap();
+        let accept = bt_responder_accept(sec_b, vec![2u8; 16], fp_a, hello_a).unwrap();
+        let chan_a =
+            bt_initiator_channel(sec_a, vec![1u8; 16], fp_b, accept.reply.clone()).unwrap();
+        let sealed = chan_a.seal(1, 7, b"hello".to_vec()).unwrap();
+        let opened = accept.channel.open(sealed).unwrap();
+        assert_eq!(opened.opcode, 1);
+        assert_eq!(opened.seq, 7);
+        assert_eq!(opened.payload, b"hello");
     }
 
     #[test]

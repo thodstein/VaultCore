@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Разовая генерация постоянных ключей подписи релиза VaultCore (Android + Windows Tauri)
     и безопасная загрузка в GitHub Secrets без использования Python.

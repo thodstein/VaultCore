@@ -37,8 +37,9 @@ class EncryptedVcmDataSource(
         id = mediaId
         val root = VaultRepository.vaultDir()
         val key = VaultRepository.mediaMasterKeyHex(appContext)
+        val profile = VaultRepository.mediaProfile()
         val meta =
-            mediaList(root, key).firstOrNull { it.id == mediaId }
+            mediaList(root, key, profile).firstOrNull { it.id == mediaId }
                 ?: throw IOException("Медиа-блоб $mediaId не найден в Медиа-сейфе")
         totalSize = meta.originalSize.toLong()
         position = dataSpec.position.coerceAtLeast(0)
@@ -69,9 +70,10 @@ class EncryptedVcmDataSource(
         val toRead = minOf(length.toLong(), bytesRemaining).toInt()
         val root = VaultRepository.vaultDir()
         val key = VaultRepository.mediaMasterKeyHex(appContext)
+        val profile = VaultRepository.mediaProfile()
         val chunk =
             try {
-                mediaReadRange(root, key, mediaId, position.toULong(), toRead.toUInt())
+                mediaReadRange(root, key, profile, mediaId, position.toULong(), toRead.toUInt())
             } catch (e: Exception) {
                 throw IOException("Ошибка расшифровки .vcm: ${e.message}", e)
             }

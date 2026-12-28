@@ -846,9 +846,34 @@ impl Vault {
         Ok(stats)
     }
 
+    /// Слить другую KDBX-базу из байтов (зашифрованную тем же паролем/keyfile) в текущую.
+    /// Используется при синхронизации: pull/409 → merge в памяти → save/push.
+    pub fn merge_bytes(&mut self, other_bytes: &[u8]) -> CoreResult<MergeStats> {
+        let key = build_key(
+            &self.password,
+            self.keyfile.as_deref().map(|k| k.as_slice()),
+        )?;
+        let other = Database::open(&mut Cursor::new(other_bytes), key)?;
+        ensure_supported(&other)?;
+        Ok(crate::merge::merge_databases(&mut self.db, &other))
+    }
+
     /// Поиск с учётом раскладки и нечёткого совпадения.
     pub fn search(&self, query: &str) -> Vec<EntryView> {
         crate::search::search_entries(&self.list_entries(), query)
+    }
+}
+
+/// Путь к ложной (Duress) базе рядом с основной: `vault.kdbx` → `vault-decoy.kdbx`.
+pub fn decoy_path_for(vault_path: &Path) -> PathBuf {
+    let stem = vault_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "vault".into());
+    let name = format!("{stem}-decoy.kdbx");
+    match vault_path.parent() {
+        Some(p) => p.join(name),
+        None => PathBuf::from(name),
     }
 }
 

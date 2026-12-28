@@ -146,5 +146,55 @@ export interface TransportDecision {
   error: string | null;
 }
 
+export interface SyncServerInfo {
+  running: boolean;
+  port: number;
+  cert_sha256: string;
+  device_id: string;
+  device_name: string;
+  mdns_service: string;
+  lan_hosts: string[];
+}
+
+export interface PairingInfo {
+  token: string;
+  qr_json: string;
+  expires_in_sec: number;
+}
+
+export interface WebDavVaultOutcome {
+  downloaded: boolean;
+  merged: boolean;
+  uploaded: boolean;
+  etag: string | null;
+}
+
+export interface WebDavMediaOutcome {
+  uploaded_blobs: number;
+  downloaded_blobs: number;
+  skipped_blobs: number;
+  bytes_transferred: number;
+}
+
+export interface BackupReport {
+  vault_copy: string | null;
+  vault_copies_total: number;
+  media_files_copied: number;
+  media_files_skipped: number;
+  media_bytes_copied: number;
+  errors: string[];
+}
+
+export interface BtServerInfo {
+  channel: number;
+  service_uuid: string;
+  secret_fingerprint: string;
+}
+
+export interface IrohNodeInfo {
+  running: boolean;
+  node_id: string;
+}
+
 export type Theme = "light" | "dark" | "amoled";
 export type Section = "all" | "favorites" | "recent" | "media" | "devices" | "audit" | "import" | "ocr" | "generator" | "settings";

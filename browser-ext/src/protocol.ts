@@ -57,3 +57,17 @@ export function domainMatches(entryUrl: string, pageUrl: string): boolean {
 export function isPunycodeHost(host: string): boolean {
   return host.toLowerCase().split(".").some((label) => label.startsWith("xn--"));
 }
+
+/**
+ * WebAuthn rpId должен быть равен хосту страницы или быть его родительским
+ * регистрируемым доменом (eTLD+1). Публичные суффиксы (co.uk, github.io) запрещены.
+ */
+export function rpIdMatchesHost(rpId: string, host: string): boolean {
+  const r = rpId.trim().toLowerCase().replace(/\.$/, "");
+  const h = host.trim().toLowerCase().replace(/\.$/, "");
+  if (!r || !h || r.includes("/") || r.includes(":") || r.includes(" ")) return false;
+  if (h === r) return true;
+  if (!h.endsWith(`.${r}`)) return false;
+  if (!r.includes(".")) return r === "localhost";
+  return registrableDomain(`probe.${r}`) === r;
+}

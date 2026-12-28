@@ -1,5 +1,5 @@
 import { NativeBridge } from "./native";
-import { domainMatches, isPunycodeHost } from "./protocol";
+import { domainMatches, isPunycodeHost, registrableDomain, rpIdMatchesHost } from "./protocol";
 import type { VcEntry } from "./protocol";
 
 // Service worker MV3: единый мост к native proxy + проверка домена (анти-фишинг).
@@ -73,6 +73,49 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, _sender,
     bridge
       .status()
       .then((s) => sendResponse({ ok: true, status: s }))
+      .catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (type === "vc-passkey-capable") {
+    bridge
+      .status()
+      .then(() => sendResponse({ ok: true, capable: true }))
+      .catch((e) => sendResponse({ ok: true, capable: false, error: String(e) }));
+    return true;
+  }
+  if (type === "vc-passkey-create" || type === "vc-passkey-get") {
+    const payload = (message.payload ?? {}) as Record<string, unknown>;
+    const rpId = String(payload.rp_id ?? "");
+    const origin = String(payload.origin ?? "");
+    let host = "";
+    try {
+      host = new URL(origin).hostname;
+    } catch {
+      sendResponse({ ok: false, error: "некорректный origin" });
+      return false;
+    }
+    const regRp = registrableDomain(rpId);
+    const regHost = registrableDomain(host);
+    if (!rpId || !rpIdMatchesHost(rpId, host) || !regRp || regRp !== regHost) {
+      sendResponse({ ok: false, error: "rp_id не соответствует origin (анти-фишинг)" });
+      return false;
+    }
+    if (isPunycodeHost(host)) {
+      sendResponse({ ok: false, error: "Punycode-домен: Passkeys заблокированы" });
+      return false;
+    }
+    const action = type === "vc-passkey-create" ? "passkey-create" : "passkey-get";
+    bridge
+      .request<Record<string, unknown>>(action, {
+        rp_id: rpId,
+        origin,
+        challenge: String(payload.challenge ?? ""),
+        username: String(payload.username ?? ""),
+        user_display_name: String(payload.user_display_name ?? ""),
+        user_handle: String(payload.user_handle ?? ""),
+        credential_id: String(payload.credential_id ?? ""),
+      })
+      .then((res) => sendResponse({ ok: true, passkey: res }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }

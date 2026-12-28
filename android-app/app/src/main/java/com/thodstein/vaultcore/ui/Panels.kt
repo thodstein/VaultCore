@@ -1,6 +1,7 @@
 package com.thodstein.vaultcore.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -79,14 +81,20 @@ import com.thodstein.vaultcore.autofill.CredentialSupport
 import com.thodstein.vaultcore.autofill.VaultAccessibilityService
 import com.thodstein.vaultcore.data.VaultRepository
 import com.thodstein.vaultcore.media.EncryptedVcmDataSource
+import com.thodstein.vaultcore.media.MediaImporter
 import com.thodstein.vaultcore.ocr.OcrAnalyzer
 import com.thodstein.vaultcore.ocr.OcrEngine
 import com.thodstein.vaultcore.security.BiometricUnlock
+import com.thodstein.vaultcore.sync.BtSyncClient
+import com.thodstein.vaultcore.sync.ClientIdentity
+import com.thodstein.vaultcore.sync.Pairing
+import com.thodstein.vaultcore.sync.SyncEngine
 import com.thodstein.vaultcore.sync.SyncMode
 import com.thodstein.vaultcore.sync.SyncPolicy
 import com.thodstein.vaultcore.sync.TransportReachability
 import com.thodstein.vaultcore.sync.TransportResult
 import com.thodstein.vaultcore.sync.TrustedPeer
+import com.thodstein.vaultcore.sync.WebDavProfile
 import com.thodstein.vaultcore.ui.theme.ThemeMode
 import com.thodstein.vaultcore.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -111,14 +119,40 @@ fun MediaPanel(
     var previews by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     val session = vm.session
+    var deleteOriginal by remember { mutableStateOf(false) }
+    var secureCamera by remember { mutableStateOf(false) }
+    val deleteLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+            if (res.resultCode == Activity.RESULT_OK) {
+                vm.notify("Оригинал удалён из галереи (подтверждено MediaStore)")
+            }
+        }
+
+    fun afterImport(
+        uri: Uri,
+        kind: String,
+    ) {
+        vm.importMediaUri(uri, kind, deleteOriginal = deleteOriginal) { ok ->
+            if (ok && deleteOriginal) {
+                val pi = MediaImporter.createDeleteRequest(context, uri)
+                if (pi != null) {
+                    runCatching { deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                }
+            }
+        }
+    }
 
     val pickImage =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let { vm.importMediaUri(it, "photo") }
+            uri?.let { afterImport(it, "photo") }
         }
     val pickVideo =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let { vm.importMediaUri(it, "video") }
+            uri?.let { afterImport(it, "video") }
+        }
+    val camPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) secureCamera = true else vm.notify("Без разрешения камеры защищённая камера недоступна")
         }
 
     LaunchedEffect(Unit) {
@@ -178,6 +212,24 @@ fun MediaPanel(
             Button(onClick = { pickImage.launch(arrayOf("image/*")) }) { Text("Импорт фото") }
             Button(onClick = { pickVideo.launch(arrayOf("video/*")) }) { Text("Импорт видео") }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = deleteOriginal, onCheckedChange = { deleteOriginal = it })
+            Text(
+                "Удалить оригинал из галереи после шифрования (подтверждение MediaStore)",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    secureCamera = true
+                } else {
+                    camPermission.launch(Manifest.permission.CAMERA)
+                }
+            },
+        ) { Text("Защищённая камера (фото/видео сразу в .vcm, мимо DCIM)") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 scope.launch {
@@ -229,6 +281,15 @@ fun MediaPanel(
                 onDelete = { vm.deleteMedia(m.id) },
             )
         }
+    }
+    if (secureCamera) {
+        SecureCameraDialog(
+            onDismiss = { secureCamera = false },
+            onSaved = {
+                vm.refreshMedia()
+                vm.notify(it)
+            },
+        )
     }
 }
 
@@ -313,6 +374,17 @@ fun SyncPanel(
     var reach by remember { mutableStateOf(TransportReachability(wifi = true, bluetooth = true)) }
     var decisions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var syncBusy by remember { mutableStateOf(false) }
+    var outcomes by remember { mutableStateOf<List<SyncEngine.SyncOutcome>>(emptyList()) }
+    var showPairDialog by remember { mutableStateOf(false) }
+    var pairingJson by remember { mutableStateOf("") }
+    var pairingStatus by remember { mutableStateOf("") }
+    var showQrScan by remember { mutableStateOf(false) }
+    var davUrl by remember { mutableStateOf("") }
+    var davName by remember { mutableStateOf("") }
+
+    val clientFp = remember { runCatching { ClientIdentity.loadOrCreate(context).certSha256 }.getOrDefault("—") }
+    val btFp = remember { runCatching { BtSyncClient.identityFingerprint(context) }.getOrDefault("—") }
 
     LaunchedEffect(Unit) {
         if (file.exists()) {
@@ -329,6 +401,98 @@ fun SyncPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Моя идентичность (для сопряжения с ПК)", fontWeight = FontWeight.SemiBold)
+                Text("mTLS cert SHA-256: $clientFp", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                Text("Bluetooth X25519: $btFp", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = !syncBusy,
+                onClick = {
+                    syncBusy = true
+                    outcomes = emptyList()
+                    scope.launch {
+                        runCatching { SyncEngine.syncAll(context, policy, reach, "vault.kdbx") }.fold(
+                            onSuccess = { report ->
+                                outcomes = report.outcomes
+                                policy = policy.copy()
+                                runCatching { file.writeText(policy.toJson()) }
+                                vm.notify(
+                                    "Синхронизация: KDBX merged=${report.mergedEntries}, медиа ↓${report.mediaDownloaded} ↑${report.mediaUploaded}",
+                                )
+                            },
+                            onFailure = { vm.notify("Ошибка синхронизации: ${it.message}") },
+                        )
+                        syncBusy = false
+                    }
+                },
+            ) { Text(if (syncBusy) "Синхронизация…" else "Синхронизировать сейчас") }
+            OutlinedButton(onClick = {
+                pairingStatus = ""
+                showPairDialog = true
+            }) { Text("Сопряжение (QR/JSON)") }
+        }
+        outcomes.forEach { o ->
+            Text(
+                "${if (o.ok) "✓" else "✗"} ${o.device} [${o.transport}]: ${o.message}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (o.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+        }
+        if (showPairDialog) {
+            AlertDialog(
+                onDismissRequest = { showPairDialog = false },
+                title = { Text("Сопряжение с ПК") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Отсканируйте QR на экране «Устройства» desktop-win (или вставьте JSON). Сервер получит ваш mTLS-отпечаток, а вы — его cert_sha256.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { showQrScan = true }) { Text("Сканировать QR") }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    pairingStatus = "Сопряжение…"
+                                    runCatching { Pairing.pair(context, pairingJson) }.fold(
+                                        onSuccess = { peer ->
+                                            policy.upsertPeer(peer)
+                                            policy = policy.copy()
+                                            runCatching { file.writeText(policy.toJson()) }
+                                            pairingStatus = "Сопряжено: ${peer.deviceName}"
+                                            vm.notify("Устройство сопряжено: ${peer.deviceName}")
+                                            showPairDialog = false
+                                        },
+                                        onFailure = { pairingStatus = "Ошибка: ${it.message}" },
+                                    )
+                                }
+                            }) { Text("Сопрячь") }
+                        }
+                        OutlinedTextField(
+                            value = pairingJson,
+                            onValueChange = { pairingJson = it },
+                            label = { Text("JSON из QR-кода") },
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                        )
+                        if (pairingStatus.isNotEmpty()) Text(pairingStatus, style = MaterialTheme.typography.labelSmall)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showPairDialog = false }) { Text("Закрыть") } },
+            )
+        }
+        if (showQrScan) {
+            QrScanDialog(
+                context = context,
+                onDismiss = { showQrScan = false },
+                onQr = {
+                    pairingJson = it
+                    showQrScan = false
+                },
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(onClick = { policy = policy.copy(mode = SyncMode.ALL) }, label = {
                 Text(
@@ -446,6 +610,62 @@ fun SyncPanel(
                 runCatching { file.writeText(policy.toJson()) }.onSuccess { vm.notify("trusted_peers.json сохранён") }
             }) { Text("Сохранить реестр") }
         }
+
+        Text(
+            "WebDAV-профили (${policy.webdavProfiles.size}) — мобильная сеть / асинхронная синхронизация",
+            fontWeight = FontWeight.SemiBold,
+        )
+        policy.webdavProfiles.forEachIndexed { idx, dav ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                    Text(dav.name.ifBlank { dav.url }, fontWeight = FontWeight.SemiBold)
+                    Text(dav.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ToggleRow("Включён", dav.enabled) { checked ->
+                        policy.webdavProfiles[idx] = dav.copy(enabled = checked)
+                        policy = policy.copy()
+                    }
+                    ToggleRow("Синхронизировать Медиа-сейф через WebDAV", dav.syncMedia) { checked ->
+                        policy.webdavProfiles[idx] = dav.copy(syncMedia = checked)
+                        policy = policy.copy()
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = davName,
+                onValueChange = { davName = it },
+                label = { Text("Название WebDAV") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = davUrl,
+                onValueChange = { davUrl = it },
+                label = { Text("https://dav.example.org/vaultcore/") },
+                modifier = Modifier.weight(1.4f),
+                singleLine = true,
+            )
+        }
+        OutlinedButton(onClick = {
+            if (davUrl.isBlank()) {
+                vm.notify("Укажите URL WebDAV")
+            } else {
+                policy.webdavProfiles.add(
+                    WebDavProfile(
+                        id = "dav-${policy.webdavProfiles.size + 1}",
+                        name = davName.ifBlank { "WebDAV ${policy.webdavProfiles.size + 1}" },
+                        url = davUrl.trim(),
+                        enabled = true,
+                        syncVaults = listOf("vault.kdbx"),
+                        syncMedia = false,
+                    ),
+                )
+                policy = policy.copy()
+                davUrl = ""
+                davName = ""
+            }
+        }) { Text("+ WebDAV-профиль") }
 
         Text("Smart Transport Fallback", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -708,6 +928,72 @@ private fun CameraOcrDialog(
     )
 }
 
+@Composable
+private fun QrScanDialog(
+    context: Context,
+    onDismiss: () -> Unit,
+    onQr: (String) -> Unit,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val engine = remember { OcrEngine(context) }
+    var found by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Сканирование QR-кода сопряжения") },
+        text = {
+            Column {
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx)
+                        val future = ProcessCameraProvider.getInstance(ctx)
+                        future.addListener({
+                            runCatching {
+                                val provider = future.get()
+                                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                                val analysis =
+                                    ImageAnalysis
+                                        .Builder()
+                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                        .build()
+                                var lastMs = 0L
+                                analysis.setAnalyzer(
+                                    ContextCompat.getMainExecutor(ctx),
+                                    ImageAnalysis.Analyzer { image ->
+                                        try {
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastMs < 300) return@Analyzer
+                                            lastMs = now
+                                            val bmp = image.toBitmap()
+                                            val qr = runCatching { engine.decodeQr(bmp) }.getOrNull()
+                                            bmp.recycle()
+                                            if (!qr.isNullOrBlank() && found == null) {
+                                                found = qr
+                                                onQr(qr)
+                                            }
+                                        } finally {
+                                            image.close()
+                                        }
+                                    },
+                                )
+                                provider.unbindAll()
+                                provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                            }
+                        }, ContextCompat.getMainExecutor(ctx))
+                        previewView
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    found?.let { "QR найден" } ?: "Наведите камеру на QR-код с экрана desktop-win…",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+    )
+}
+
 // ===================== Настройки, Onboarding Checklist, обновления =====================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -719,6 +1005,24 @@ fun SettingsPanel(
 ) {
     val scope = rememberCoroutineScope()
     var masterPassword by remember { mutableStateOf("") }
+    var decoyPassword by remember { mutableStateOf("") }
+    var decoyStatus by remember { mutableStateOf(if (VaultRepository.isDecoy()) "Открыта ложная (Duress) база" else "") }
+    var otgStatus by remember { mutableStateOf("") }
+    val otgTreeLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    otgStatus = "Бэкап на USB/OTG…"
+                    com.thodstein.vaultcore.data.OtgBackup.backupToTree(context, uri).fold(
+                        onSuccess = { r ->
+                            otgStatus =
+                                "KDBX: ${r.vaultCopyName} · медиа +${r.mediaCopied} (пропущено ${r.mediaSkipped}), ${r.bytesCopied} Б"
+                        },
+                        onFailure = { otgStatus = "Ошибка OTG-бэкапа: ${it.message}" },
+                    )
+                }
+            }
+        }
     var biometricEnrolled by remember { mutableStateOf(BiometricUnlock.isEnrolled(context)) }
     var updateStatus by remember { mutableStateOf("") }
     var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
@@ -851,6 +1155,75 @@ fun SettingsPanel(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+
+        Text("Duress Password (ложная база + изолированный медиа-сейф)", fontWeight = FontWeight.SemiBold)
+        if (VaultRepository.isDecoy()) {
+            Text(
+                "Сейчас открыта ложная база: реальный media-vault/ полностью скрыт, доступен только media-decoy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        OutlinedTextField(
+            value = decoyPassword,
+            onValueChange = { decoyPassword = it },
+            label = { Text("Пароль ложной базы (вводится на экране входа)") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions =
+                androidx.compose.foundation.text
+                    .KeyboardOptions(keyboardType = KeyboardType.Password),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = decoyPassword.isNotEmpty(), onClick = {
+                scope.launch {
+                    VaultRepository.createDecoyVault(decoyPassword).fold(
+                        onSuccess = {
+                            decoyPassword = ""
+                            decoyStatus = "Ложная база создана: $it"
+                            vm.notify("Ложная база создана (Duress Password)")
+                        },
+                        onFailure = { decoyStatus = "Ошибка: ${it.message}" },
+                    )
+                }
+            }) { Text("Создать/пересоздать ложную базу") }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    VaultRepository.removeDecoyVault().fold(
+                        onSuccess = {
+                            decoyStatus = if (it) "Ложная база удалена" else "Ложной базы нет"
+                        },
+                        onFailure = { decoyStatus = "Ошибка: ${it.message}" },
+                    )
+                }
+            }) { Text("Удалить ложную базу") }
+        }
+        if (decoyStatus.isNotEmpty()) {
+            Text(
+                decoyStatus,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            "Ввод пароля ложной базы на экране разблокировки открывает пустую ложную KDBX и отдельный каталог media-decoy (ключ в KDBX), не раскрывая реальный media-vault.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Text("Резервный бэкап на USB/OTG (SAF, без GMS)", fontWeight = FontWeight.SemiBold)
+        OutlinedButton(onClick = { otgTreeLauncher.launch(null) }) {
+            Text("Выбрать USB/OTG и сделать холодный бэкап")
+        }
+        if (otgStatus.isNotEmpty()) {
+            Text(otgStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(
+            "Создаются ротационные копии vault_YYYYMMDD_HHMMSS.kdbx (до 10) и инкрементальное зеркало media-vault/*.vcm|.vct с проверкой SHA-256.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         Text("Защита", fontWeight = FontWeight.SemiBold)
         Text(

@@ -2,15 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type {
   AuditReport,
+  BtServerInfo,
   EntryPayload,
   EntryView,
   GroupView,
   ImportSummary,
+  IrohNodeInfo,
   MediaItem,
   OcrCandidate,
+  PairingInfo,
   PeerRegistryView,
   Section,
   StorageStats,
+  SyncServerInfo,
   Theme,
   TransportDecision,
   VaultInfo,
@@ -1339,11 +1343,33 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
 // ===================== Устройства и синхронизация =====================
 
 function DevicesPanel(props: { notify: (m: string) => void }) {
-  const [path, setPath] = useState("trusted_peers.json");
+  const [path, setPath] = useState("");
   const [registry, setRegistry] = useState<PeerRegistryView | null>(null);
   const [decisions, setDecisions] = useState<TransportDecision[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reach, setReach] = useState({ wifi: true, bluetooth: true, vpn: false, webdav: false, iroh: false });
+  const [server, setServer] = useState<SyncServerInfo | null>(null);
+  const [pairing, setPairing] = useState<PairingInfo | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [serverPort, setServerPort] = useState("18443");
+  const [vpnHost, setVpnHost] = useState("");
+  const [davUrl, setDavUrl] = useState("");
+  const [davUser, setDavUser] = useState("");
+  const [davPass, setDavPass] = useState("");
+  const [davOutcome, setDavOutcome] = useState("");
+  const [btClientFp, setBtClientFp] = useState("");
+  const [btInfo, setBtInfo] = useState<BtServerInfo | null>(null);
+  const [btMac, setBtMac] = useState("");
+  const [btOutcome, setBtOutcome] = useState("");
+  const [backupDir, setBackupDir] = useState("");
+  const [backupOutcome, setBackupOutcome] = useState("");
+  const [adbSerial, setAdbSerial] = useState("");
+  const [adbOutcome, setAdbOutcome] = useState("");
+  const [watchFolder, setWatchFolder] = useState("");
+  const [watchOutcome, setWatchOutcome] = useState("");
+  const [irohInfo, setIrohInfo] = useState<IrohNodeInfo | null>(null);
+  const [irohPeer, setIrohPeer] = useState("");
+  const [irohOutcome, setIrohOutcome] = useState("");
 
   const load = async () => {
     setError(null);
@@ -1369,6 +1395,132 @@ function DevicesPanel(props: { notify: (m: string) => void }) {
       setError(String(e));
     }
   };
+  useEffect(() => {
+    void (async () => {
+      try {
+        const def = await api.defaultPeersPath();
+        setPath(def);
+        setRegistry(await api.peersLoad(def));
+        setServer(await api.syncServerStatus());
+        setIrohInfo(await api.irohNodeInfo());
+      } catch (e) {
+        setError(String(e));
+      }
+    })();
+  }, []);
+  const startIroh = async () => {
+    try {
+      setIrohInfo(await api.irohNodeStart());
+    } catch (e) {
+      setIrohOutcome(`Ошибка iroh: ${String(e)}`);
+    }
+  };
+  const stopIroh = async () => {
+    try {
+      await api.irohNodeStop();
+      setIrohInfo(await api.irohNodeInfo());
+    } catch (e) {
+      setIrohOutcome(`Ошибка iroh: ${String(e)}`);
+    }
+  };
+  const syncIroh = async () => {
+    setIrohOutcome("P2P QUIC синхронизация…");
+    try {
+      setIrohOutcome(await api.irohSyncVault(irohPeer.trim()));
+    } catch (e) {
+      setIrohOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const startServer = async () => {
+    try {
+      const info = await api.syncServerStart(Number(serverPort) || 18443);
+      setServer(info);
+      props.notify(`HTTPS/mTLS сервер запущен на порту ${info.port}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const stopServer = async () => {
+    try {
+      await api.syncServerStop();
+      setServer(null);
+      setPairing(null);
+      setQrDataUrl("");
+      props.notify("Сервер синхронизации остановлен");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const makeQr = async () => {
+    try {
+      const info = await api.syncPairingQr("vault", vpnHost.trim() || null);
+      setPairing(info);
+      const QR = (await import("qrcode")).default;
+      setQrDataUrl(await QR.toDataURL(info.qr_json, { width: 280, margin: 1 }));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const runDavVault = async () => {
+    setDavOutcome("WebDAV sync…");
+    try {
+      const res = await api.webdavSyncVault(davUrl, davUser || undefined, davPass || undefined);
+      setDavOutcome(JSON.stringify(res));
+      props.notify("WebDAV KDBX синхронизирован");
+    } catch (e) {
+      setDavOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const runDavMedia = async () => {
+    setDavOutcome("WebDAV media sync…");
+    try {
+      const res = await api.webdavSyncMedia(davUrl, davUser || undefined, davPass || undefined);
+      setDavOutcome(JSON.stringify(res));
+    } catch (e) {
+      setDavOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const startBt = async () => {
+    try {
+      setBtInfo(await api.btServerStart(btClientFp.trim()));
+      props.notify("Bluetooth RFCOMM-сервер запущен");
+    } catch (e) {
+      setBtOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const btClient = async () => {
+    setBtOutcome("Синхронизация по Bluetooth…");
+    try {
+      setBtOutcome(await api.btClientSync(btMac, btClientFp.trim()));
+    } catch (e) {
+      setBtOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const backupNow = async () => {
+    try {
+      const r = await api.backupNow(backupDir);
+      setBackupOutcome(
+        `Копий KDBX: ${r.vault_copies_total}, медиа скопировано: ${r.media_files_copied} (${r.media_bytes_copied} Б), пропущено: ${r.media_files_skipped}${r.errors.length ? `, ошибки: ${r.errors.join("; ")}` : ""}`,
+      );
+    } catch (e) {
+      setBackupOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const adbReverse = async () => {
+    try {
+      setAdbOutcome(await api.adbReverseEnable(adbSerial.trim() || undefined) || "adb reverse выполнен");
+    } catch (e) {
+      setAdbOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
+  const pollWatcher = async () => {
+    try {
+      const changed = await api.fileWatcherPoll(watchFolder);
+      setWatchOutcome(changed.length ? `Изменены: ${changed.join(", ")}` : "Изменений нет (базовая линия или актуально)");
+    } catch (e) {
+      setWatchOutcome(`Ошибка: ${String(e)}`);
+    }
+  };
   return (
     <div className="panel-inner">
       <h2>Доверенные устройства · Multi-Transport Sync</h2>
@@ -1376,6 +1528,108 @@ function DevicesPanel(props: { notify: (m: string) => void }) {
         Реестр `trusted_peers.json`: неограниченное число телефонов/планшетов/ПК. Smart Transport Fallback: Wi‑Fi (mTLS, порт 18443, mDNS
         `_vaultcore._tcp.local.`) → Bluetooth RFCOMM (SPP UUID a7e3c901-…) → Мобильная сеть (VPN / WebDAV / P2P QUIC).
       </p>
+      <h3>Локальный HTTPS/mTLS сервер (порт 18443) и mDNS</h3>
+      <div className="row gap wrap">
+        <input value={serverPort} onChange={(e) => setServerPort(e.target.value)} placeholder="18443" style={{ width: 90 }} />
+        <button className="primary" onClick={() => void startServer()}>
+          Запустить сервер
+        </button>
+        <button disabled={!server} onClick={() => void stopServer()}>
+          Остановить
+        </button>
+        {server && <span className="pill">работает :{server.port}</span>}
+      </div>
+      {server && (
+        <div className="hint">
+          LAN: {server.lan_hosts.join(", ")} · mDNS: {server.mdns_service} · cert SHA-256: <code>{server.cert_sha256}</code>
+        </div>
+      )}
+      <div className="row gap wrap">
+        <input className="grow" value={vpnHost} onChange={(e) => setVpnHost(e.target.value)} placeholder="VPN/Tailscale адрес ПК (необязательно)" />
+        <button disabled={!server} onClick={() => void makeQr()}>
+          Создать QR-сопряжение (TTL 120 с)
+        </button>
+      </div>
+      {pairing && (
+        <div className="peer-card">
+          <div className="row gap wrap">
+            {qrDataUrl && <img src={qrDataUrl} alt="VaultCore pairing QR" width={220} height={220} />}
+            <div className="hint" style={{ wordBreak: "break-all", flex: 1 }}>
+              <div>
+                pair_token: <code>{pairing.token}</code>
+              </div>
+              <div>JSON для ручного ввода на Android: {pairing.qr_json}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <h3>WebDAV (мобильная сеть / асинхронно, при выключенном ПК)</h3>
+      <div className="form-grid">
+        <input value={davUrl} onChange={(e) => setDavUrl(e.target.value)} placeholder="https://dav.example.org/vaultcore/" />
+        <input value={davUser} onChange={(e) => setDavUser(e.target.value)} placeholder="Логин WebDAV" />
+        <input type="password" value={davPass} onChange={(e) => setDavPass(e.target.value)} placeholder="Пароль WebDAV" />
+      </div>
+      <div className="row gap wrap">
+        <button onClick={() => void runDavVault()}>Синхронизировать KDBX</button>
+        <button onClick={() => void runDavMedia()}>Синхронизировать Медиа-сейф</button>
+      </div>
+      {davOutcome && <div className="hint">{davOutcome}</div>}
+
+      <h3>Bluetooth RFCOMM (SPP UUID a7e3c901-8b42-4d19-9f50-76a4b12e8c01)</h3>
+      <div className="row gap wrap">
+        <input className="grow" value={btClientFp} onChange={(e) => setBtClientFp(e.target.value)} placeholder="cert_sha256 спаренного телефона (64 hex)" />
+        <button onClick={() => void startBt()}>Запустить BT-сервер</button>
+      </div>
+      <div className="row gap wrap">
+        <input className="grow" value={btMac} onChange={(e) => setBtMac(e.target.value)} placeholder="MAC телефона для BT-клиента (AA:BB:CC:DD:EE:FF)" />
+        <button onClick={() => void btClient()}>Синхронизировать по BT (клиент)</button>
+      </div>
+      {btInfo && (
+        <div className="hint">
+          RFCOMM канал: {btInfo.channel} · отпечаток ПК: <code>{btInfo.secret_fingerprint}</code>
+        </div>
+      )}
+      {btOutcome && <div className="hint">{btOutcome}</div>}
+
+      <h3>P2P QUIC NAT-traversal (iroh, v1.2+)</h3>
+      <div className="row gap wrap">
+        <button className="primary" onClick={() => void startIroh()}>
+          Запустить iroh-узел
+        </button>
+        <button disabled={!irohInfo?.running} onClick={() => void stopIroh()}>
+          Остановить
+        </button>
+        {irohInfo && (
+          <span className="hint">
+            {irohInfo.running ? "работает" : "остановлен"} · node_id: <code>{irohInfo.node_id}</code>
+          </span>
+        )}
+      </div>
+      <div className="row gap wrap">
+        <input className="grow" value={irohPeer} onChange={(e) => setIrohPeer(e.target.value)} placeholder="iroh node_id пира (или node_id@ip:port)" />
+        <button onClick={() => void syncIroh()}>Синхронизировать KDBX по iroh (QUIC)</button>
+      </div>
+      {irohOutcome && <div className="hint">{irohOutcome}</div>}
+
+      <h3>Резервные каналы: USB adb reverse, Syncthing FileWatcher, холодный бэкап</h3>
+      <div className="row gap wrap">
+        <input className="grow" value={backupDir} onChange={(e) => setBackupDir(e.target.value)} placeholder="Каталог USB/OTG для бэкапа" />
+        <button onClick={() => void backupNow()}>Холодный бэкап (KDBX + media)</button>
+      </div>
+      {backupOutcome && <div className="hint">{backupOutcome}</div>}
+      <div className="row gap wrap">
+        <input value={adbSerial} onChange={(e) => setAdbSerial(e.target.value)} placeholder="adb serial (опционально)" />
+        <button onClick={() => void adbReverse()}>adb reverse tcp:18443</button>
+        {adbOutcome && <span className="hint">{adbOutcome}</span>}
+      </div>
+      <div className="row gap wrap">
+        <input className="grow" value={watchFolder} onChange={(e) => setWatchFolder(e.target.value)} placeholder="Папка Syncthing с *.kdbx" />
+        <button onClick={() => void pollWatcher()}>Опросить FileWatcher</button>
+      </div>
+      {watchOutcome && <div className="hint">{watchOutcome}</div>}
+
+      <h3>Реестр доверенных устройств (trusted_peers.json)</h3>
       <div className="row gap wrap">
         <input className="grow" value={path} onChange={(e) => setPath(e.target.value)} />
         <button onClick={() => void load()}>Загрузить реестр</button>
@@ -1484,6 +1738,33 @@ function SettingsPanel(props: {
   lockPaused: boolean;
   setLockPaused: (p: boolean) => void;
 }) {
+  const [decoyPass, setDecoyPass] = useState("");
+  const [decoyStatus, setDecoyStatus] = useState("");
+  const [isDecoy, setIsDecoy] = useState(false);
+  useEffect(() => {
+    void api
+      .vaultIsDecoy()
+      .then(setIsDecoy)
+      .catch(() => setIsDecoy(false));
+  }, []);
+  const createDecoy = async () => {
+    if (!decoyPass) return;
+    try {
+      const p = await api.vaultCreateDecoy(decoyPass);
+      setDecoyStatus(`Ложная база создана: ${p}`);
+      setDecoyPass("");
+    } catch (e) {
+      setDecoyStatus(`Ошибка: ${String(e)}`);
+    }
+  };
+  const removeDecoy = async () => {
+    try {
+      const removed = await api.vaultRemoveDecoy();
+      setDecoyStatus(removed ? "Ложная база удалена" : "Ложной базы нет");
+    } catch (e) {
+      setDecoyStatus(`Ошибка: ${String(e)}`);
+    }
+  };
   return (
     <div className="panel-inner">
       <h2>Настройки</h2>
@@ -1509,6 +1790,26 @@ function SettingsPanel(props: {
           <input type="checkbox" checked={props.lockPaused} onChange={(e) => props.setLockPaused(e.target.checked)} /> Пауза автоблокировки (видео / импорт / синхронизация)
         </label>
       </div>
+      <h3>Duress Password (ложная база + изолированный media-decoy)</h3>
+      {isDecoy && (
+        <p className="hint" style={{ color: "var(--danger, #ff6b81)" }}>
+          Сейчас открыта ложная (Duress) база: реальный media-vault/ полностью скрыт.
+        </p>
+      )}
+      <p className="hint">
+        Ввод пароля ложной базы на экране разблокировки открывает пустую ложную KDBX и отдельный каталог `media-decoy`, не раскрывая реальный
+        `media-vault/`.
+      </p>
+      <div className="row gap wrap">
+        <input type="password" value={decoyPass} onChange={(e) => setDecoyPass(e.target.value)} placeholder="Пароль ложной базы" />
+        <button disabled={!decoyPass} onClick={() => void createDecoy()}>
+          Создать/пересоздать ложную базу
+        </button>
+        <button className="danger" onClick={() => void removeDecoy()}>
+          Удалить ложную базу
+        </button>
+      </div>
+      {decoyStatus && <div className="hint">{decoyStatus}</div>}
       <h3>Windows Hello Quick Unlock (DPAPI)</h3>
       <p className="hint">
         Мастер-ключ шифруется через DPAPI (привязка к учётной записи Windows) и сохраняется в `%LOCALAPPDATA%\VaultCore\quick-unlock.dat`. Для

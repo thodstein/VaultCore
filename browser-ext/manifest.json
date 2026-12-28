@@ -16,9 +16,15 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "js": ["content.js", "webauthn-bridge.js"],
       "run_at": "document_idle",
       "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["webauthn-page.js"],
+      "matches": ["http://*/*", "https://*/*"]
     }
   ],
   "content_security_policy": {

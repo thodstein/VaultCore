@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -65,17 +66,26 @@ func TestChromeTime(t *testing.T) {
 	}
 }
 
-func TestDecryptChromiumV10AESGCM(t *testing.T) {
-	key := bytes.Repeat([]byte{0x42}, 32)
-	block, _ := aes.NewCipher(key)
-	gcm, _ := cipher.NewGCM(block)
+func sealV10GCM(t *testing.T, key, plain []byte) []byte {
+	t.Helper()
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
 	nonce := bytes.Repeat([]byte{0x01}, 12)
-	hostHash := bytes.Repeat([]byte{0xAB}, 32)
-	plain := append(append([]byte{}, hostHash...), []byte("S3cret-Pass!")...)
 	ct := gcm.Seal(nil, nonce, plain, nil)
 	blob := append([]byte("v10"), nonce...)
-	blob = append(blob, ct...)
+	return append(blob, ct...)
+}
 
+func TestDecryptChromiumV10AESGCM(t *testing.T) {
+	key := bytes.Repeat([]byte{0x42}, 32)
+	// Пароли Chromium Login Data не содержат SHA-256(host_key) — это только для cookies.
+	blob := sealV10GCM(t, key, []byte("S3cret-Pass!"))
 	pw, status, err := decryptChromiumPassword(blob, key)
 	if err != nil || status != "decrypted" || pw != "S3cret-Pass!" {
 		t.Fatalf("v10 decrypt: pw=%q status=%q err=%v", pw, status, err)
@@ -90,11 +100,46 @@ func TestDecryptChromiumV10AESGCM(t *testing.T) {
 	}
 }
 
-func TestV20AppBoundIsReportedNotCrashed(t *testing.T) {
-	blob := append([]byte("v20"), bytes.Repeat([]byte{0}, 40)...)
-	pw, status, err := decryptChromiumPassword(blob, bytes.Repeat([]byte{1}, 32))
-	if status != "skipped_app_bound" || err == nil || pw != "" {
-		t.Fatalf("v20: pw=%q status=%q err=%v", pw, status, err)
+func TestV20AppBoundDecryptAndConfig(t *testing.T) {
+	// v20 — обычный AES-256-GCM с App-Bound ключом, без host-hash префикса.
+	key := bytes.Repeat([]byte{0x55}, 32)
+	blob := sealV10GCM(t, key, []byte("V20-Secret!"))
+	blob[1] = '2' // "v10" → "v20"
+	pw, err := decryptChromiumV20(blob, key)
+	if err != nil || pw != "V20-Secret!" {
+		t.Fatalf("v20 decrypt: pw=%q err=%v", pw, err)
+	}
+	if _, err := decryptChromiumV20(blob, bytes.Repeat([]byte{0x56}, 32)); err == nil {
+		t.Error("expected error with wrong v20 key")
+	}
+	// v20 в legacy-функции не расшифровывается молча.
+	if _, status, err := decryptChromiumPassword(blob, key); status != "skipped_app_bound" || err == nil {
+		t.Fatalf("expected skipped_app_bound, got status=%q err=%v", status, err)
+	}
+
+	// Конфигурация IElevator для поддерживаемых браузеров.
+	if cfg, ok := abeConfigForBrowser("Google Chrome"); !ok || cfg.Slot != 5 || cfg.CLSID != "{708860E0-F641-4611-8895-7D867DD3675B}" || len(cfg.IIDs) < 2 {
+		t.Fatalf("chrome abe config: %+v ok=%v", cfg, ok)
+	}
+	if cfg, ok := abeConfigForBrowser("Microsoft Edge"); !ok || cfg.Slot != 8 || len(cfg.IIDs) < 3 {
+		t.Fatalf("edge abe config: %+v ok=%v", cfg, ok)
+	}
+	if _, ok := abeConfigForBrowser("Vivaldi"); ok {
+		t.Error("Vivaldi ABE not configured in table; expected ok=false")
+	}
+	// Разбор APPB-префикса.
+	raw := base64.StdEncoding.EncodeToString(append([]byte("APPB"), bytes.Repeat([]byte{7}, 40)...))
+	payload, err := parseAppBoundEncryptedKey(raw)
+	if err != nil || len(payload) != 40 || payload[0] != 7 {
+		t.Fatalf("parseAppBoundEncryptedKey: len=%d err=%v", len(payload), err)
+	}
+	if _, err := parseAppBoundEncryptedKey(base64.StdEncoding.EncodeToString([]byte("XXXX1234"))); err == nil {
+		t.Error("expected error for bad APPB prefix")
+	}
+	// GUID парсится в mixed-endian layout.
+	g, err := parseGUID("{708860E0-F641-4611-8895-7D867DD3675B}")
+	if err != nil || g.Data1 != 0x708860E0 || g.Data2 != 0xF641 || g.Data3 != 0x4611 || g.Data4[0] != 0x88 || g.Data4[7] != 0x5B {
+		t.Fatalf("parseGUID: %+v err=%v", g, err)
 	}
 }
 

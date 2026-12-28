@@ -290,6 +290,19 @@ jobs:
           pnpm run lint
           pnpm run build
 
+      - name: Setup Rust toolchain (native proxy)
+        if: steps.check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Native proxy clippy & tests (WebAuthn Passkeys, native messaging)
+        if: steps.check.outputs.exists == 'true'
+        working-directory: browser-ext/native-proxy
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
   browser-importer-go:
     name: Optional Browser Importer (Go Level 1B)
     needs: policy-guard

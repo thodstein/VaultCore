@@ -55,9 +55,10 @@ type ImportOutput struct {
 
 // ImportRequest — запрос, читаемый из stdin в режиме --stdio (защищённый pipe).
 type ImportRequest struct {
-	Browsers       []string `json:"browsers,omitempty"` // пусто = все найденные
-	IncludeSecrets bool     `json:"include_secrets"`
-	MaxPerBrowser  int      `json:"max_per_browser,omitempty"`
+	Browsers              []string `json:"browsers,omitempty"` // пусто = все найденные
+	IncludeSecrets        bool     `json:"include_secrets"`
+	MaxPerBrowser         int      `json:"max_per_browser,omitempty"`
+	FirefoxMasterPassword string   `json:"firefox_master_password,omitempty"`
 }
 
 func nowUTC() string {

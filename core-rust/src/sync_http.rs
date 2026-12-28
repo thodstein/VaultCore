@@ -47,9 +47,29 @@ pub enum PushResult {
 pub struct MediaBlobInfo {
     pub id: String,
     pub kind: String,
+    /// Тип медиа для сохранения суффикса: `photo` / `video` / `other` / `preview`.
+    #[serde(default)]
+    pub media_type: String,
     pub size_bytes: u64,
     pub sha256: String,
     pub deleted_at: Option<String>,
+}
+
+fn classify_media_name(name: &str) -> Option<(String, String)> {
+    if let Some(id) = name.strip_suffix(".photo.vcm") {
+        return Some((id.to_string(), "photo".into()));
+    }
+    if let Some(id) = name.strip_suffix(".video.vcm") {
+        return Some((id.to_string(), "video".into()));
+    }
+    if let Some(id) = name.strip_suffix(".vcm") {
+        if name.ends_with(".vcm.tmp") {
+            return None;
+        }
+        return Some((id.to_string(), "other".into()));
+    }
+    name.strip_suffix(".vct")
+        .map(|id| (id.to_string(), "preview".into()))
 }
 
 fn sanitize_vault_name(vault: &str) -> CoreResult<String> {
@@ -185,21 +205,15 @@ impl VaultSyncStore {
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().to_string();
-                let (id, kind) = if let Some(id) = name.strip_suffix(".photo.vcm") {
-                    (id.to_string(), "vcm")
-                } else if let Some(id) = name.strip_suffix(".video.vcm") {
-                    (id.to_string(), "vcm")
-                } else if let Some(id) = name.strip_suffix(".vcm") {
-                    (id.to_string(), "vcm")
-                } else if let Some(id) = name.strip_suffix(".vct") {
-                    (id.to_string(), "vct")
-                } else {
+                let Some((id, media_type)) = classify_media_name(&name) else {
                     continue;
                 };
                 let data = fs::read(entry.path())?;
+                let kind = if name.ends_with(".vct") { "vct" } else { "vcm" };
                 out.push(MediaBlobInfo {
                     id,
                     kind: kind.to_string(),
+                    media_type,
                     size_bytes: data.len() as u64,
                     sha256: sha256_hex(&data),
                     deleted_at: tombstones.get(&name).cloned(),
@@ -208,12 +222,9 @@ impl VaultSyncStore {
         }
         // Tombstone-записи для уже удалённых файлов тоже попадают в манифест («не воскрешать»).
         for (name, deleted_at) in &tombstones {
-            let id = name
-                .trim_end_matches(".vct")
-                .trim_end_matches(".vcm")
-                .trim_end_matches(".photo")
-                .trim_end_matches(".video")
-                .to_string();
+            let Some((id, media_type)) = classify_media_name(name) else {
+                continue;
+            };
             if !out.iter().any(|b| b.id == id) {
                 out.push(MediaBlobInfo {
                     id,
@@ -222,6 +233,7 @@ impl VaultSyncStore {
                     } else {
                         "vcm".into()
                     },
+                    media_type,
                     size_bytes: 0,
                     sha256: String::new(),
                     deleted_at: Some(deleted_at.clone()),
@@ -313,7 +325,12 @@ impl VaultSyncStore {
         }
         let dir = media_base.as_ref().join(crate::media_vault::REAL_DIR);
         fs::create_dir_all(&dir)?;
-        let suffix = if kind == "vct" { ".vct" } else { ".vcm" };
+        let (suffix, media_type, kind_norm) = match kind {
+            "vct" | "preview" => (".vct", "preview", "vct"),
+            "photo" => (".photo.vcm", "photo", "vcm"),
+            "video" => (".video.vcm", "video", "vcm"),
+            _ => (".vcm", "other", "vcm"),
+        };
         let part = dir.join(format!("{id}{suffix}.part"));
         let target = dir.join(format!("{id}{suffix}"));
         let tmp = dir.join(".sync_media.tmp");
@@ -347,11 +364,8 @@ impl VaultSyncStore {
             let _ = fs::remove_file(&part);
             Ok(MediaBlobInfo {
                 id: id.to_string(),
-                kind: if kind == "vct" {
-                    "vct".into()
-                } else {
-                    "vcm".into()
-                },
+                kind: kind_norm.to_string(),
+                media_type: media_type.to_string(),
                 size_bytes: assembled.len() as u64,
                 sha256: total_sha,
                 deleted_at: None,
@@ -361,11 +375,8 @@ impl VaultSyncStore {
             fs::write(&part, &assembled)?;
             Ok(MediaBlobInfo {
                 id: id.to_string(),
-                kind: if kind == "vct" {
-                    "vct".into()
-                } else {
-                    "vcm".into()
-                },
+                kind: kind_norm.to_string(),
+                media_type: media_type.to_string(),
                 size_bytes: assembled.len() as u64,
                 sha256: String::new(),
                 deleted_at: None,
@@ -402,6 +413,275 @@ impl VaultSyncStore {
 /// Удобная обёртка: зашифровать локальный файл в `MediaVault` и вернуть размер/хеш для manifest.
 pub fn media_vault_stats_for_sync(vault: &MediaVault) -> CoreResult<u64> {
     Ok(vault.storage_stats()?.total_media_bytes)
+}
+
+// ===================== Транспортно-независимый HTTP-роутер (SYNC_PROTOCOL.md §4) =====================
+
+/// Минимальный HTTP-запрос для маршрутизации (используется HTTPS-сервером desktop-win и тестами).
+#[derive(Debug, Clone, Default)]
+pub struct HttpRequestLite {
+    pub method: String,
+    /// Полный `path?query`.
+    pub target: String,
+    /// Заголовки с ключами в нижнем регистре.
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+/// Минимальный HTTP-ответ.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HttpResponseLite {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl HttpResponseLite {
+    pub fn json(status: u16, value: &impl Serialize) -> Self {
+        let body = serde_json::to_vec(value).unwrap_or_default();
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body,
+        }
+    }
+
+    pub fn text(status: u16, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), "text/plain; charset=utf-8".into())],
+            body: message.into().into_bytes(),
+        }
+    }
+
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
+    pub fn with_header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.push((name.to_string(), value.into()));
+        self
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+fn core_error_response(e: &CoreError) -> HttpResponseLite {
+    let status = match e {
+        CoreError::NotFound(_) => 404,
+        CoreError::InvalidFormat(_) => 400,
+        CoreError::UnsupportedCipher(_) => 400,
+        _ => 500,
+    };
+    HttpResponseLite::json(status, &serde_json::json!({ "error": e.to_string() }))
+}
+
+fn query_param(query: &str, name: &str) -> Option<String> {
+    query.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        if k == name {
+            Some(
+                url::form_urlencoded::parse(v.as_bytes())
+                    .map(|(s, _)| s.into_owned())
+                    .collect::<String>(),
+            )
+        } else {
+            None
+        }
+    })
+}
+
+fn parse_range_header(value: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = value.trim().strip_prefix("bytes=")?;
+    let (start_s, end_s) = spec.split_once('-')?;
+    if start_s.is_empty() {
+        let n: u64 = end_s.parse().ok()?;
+        if n == 0 {
+            return None;
+        }
+        let start = total.saturating_sub(n);
+        return Some((start, total - 1));
+    }
+    let start: u64 = start_s.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if end_s.is_empty() {
+        total - 1
+    } else {
+        end_s.parse::<u64>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+/// Маршрутизировать запрос по контракту `/api/v1/*` (`status`, `pull`, `push`, media manifest/blob).
+/// Парный `/api/v1/pair` обслуживается транспортным слоем (нужен pair-token и сертификат сервера).
+pub fn handle_http(
+    store: &VaultSyncStore,
+    media_base: &Path,
+    req: &HttpRequestLite,
+) -> HttpResponseLite {
+    let (path, query) = req
+        .target
+        .split_once('?')
+        .unwrap_or((req.target.as_str(), ""));
+    let method = req.method.to_ascii_uppercase();
+    let header = |name: &str| {
+        req.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
+    };
+    let vault = || query_param(query, "vault").unwrap_or_default();
+
+    match (method.as_str(), path) {
+        ("GET", "/api/v1/status") => {
+            let v = vault();
+            if v.is_empty() {
+                return HttpResponseLite::text(400, "не указан параметр vault");
+            }
+            match store.status(&v) {
+                Ok(s) => HttpResponseLite::json(200, &s),
+                Err(e) => core_error_response(&e),
+            }
+        }
+        ("GET", "/api/v1/pull") => {
+            let v = vault();
+            if v.is_empty() {
+                return HttpResponseLite::text(400, "не указан параметр vault");
+            }
+            match store.pull(&v, header("if-none-match")) {
+                Ok(PullResult::NotModified { etag }) => {
+                    HttpResponseLite::empty(304).with_header("ETag", format!("\"{etag}\""))
+                }
+                Ok(PullResult::Ok { etag, data }) => HttpResponseLite {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type".into(), "application/octet-stream".into()),
+                        ("ETag".into(), format!("\"{etag}\"")),
+                    ],
+                    body: data,
+                },
+                Err(e) => core_error_response(&e),
+            }
+        }
+        ("POST", "/api/v1/push") => {
+            let v = vault();
+            if v.is_empty() {
+                return HttpResponseLite::text(400, "не указан параметр vault");
+            }
+            let expected = header("if-match").unwrap_or("new");
+            match store.push(&v, expected, &req.body) {
+                Ok(PushResult::Ok { new_etag }) => HttpResponseLite::json(
+                    200,
+                    &serde_json::json!({ "etag": new_etag, "new_etag": new_etag, "status": "ok" }),
+                )
+                .with_header("ETag", format!("\"{new_etag}\"")),
+                Ok(PushResult::Conflict { current_etag, .. }) => HttpResponseLite::json(
+                    409,
+                    &serde_json::json!({
+                        "error": "conflict",
+                        "current_etag": current_etag,
+                        "etag": current_etag
+                    }),
+                )
+                .with_header("ETag", format!("\"{current_etag}\"")),
+                Err(e) => core_error_response(&e),
+            }
+        }
+        ("GET", "/api/v1/media/manifest") => match store.media_manifest(media_base) {
+            Ok(list) => HttpResponseLite::json(200, &list),
+            Err(e) => core_error_response(&e),
+        },
+        _ if path.starts_with("/api/v1/media/blob/") => {
+            let id = &path["/api/v1/media/blob/".len()..];
+            if id.is_empty() || id.contains('/') || id.contains("..") {
+                return HttpResponseLite::text(400, "некорректный id блоба");
+            }
+            match method.as_str() {
+                "GET" => {
+                    // Сначала узнаём полный размер через manifest/заголовок файла.
+                    let total = match store.media_manifest(media_base) {
+                        Ok(list) => list
+                            .into_iter()
+                            .find(|b| b.id == id && b.deleted_at.is_none())
+                            .map(|b| b.size_bytes)
+                            .unwrap_or(0),
+                        Err(e) => return core_error_response(&e),
+                    };
+                    let range = header("range").and_then(|r| parse_range_header(r, total));
+                    let (start, end) =
+                        range.unwrap_or_else(|| if total == 0 { (0, 0) } else { (0, total - 1) });
+                    match store.media_get_range(media_base, id, Some(start), Some(end)) {
+                        Ok((data, s, e, t)) => {
+                            let status = if range.is_some() { 206 } else { 200 };
+                            let mut resp = HttpResponseLite {
+                                status,
+                                headers: vec![
+                                    ("Content-Type".into(), "application/octet-stream".into()),
+                                    ("Accept-Ranges".into(), "bytes".into()),
+                                ],
+                                body: data,
+                            };
+                            if t > 0 {
+                                resp =
+                                    resp.with_header("Content-Range", format!("bytes {s}-{e}/{t}"));
+                            }
+                            resp
+                        }
+                        Err(e) => core_error_response(&e),
+                    }
+                }
+                "PUT" => {
+                    let offset: u64 = header("upload-offset")
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                        .or_else(|| {
+                            header("content-range").and_then(|v| {
+                                v.strip_prefix("bytes ")
+                                    .and_then(|r| r.split_once('-'))
+                                    .and_then(|(s, _)| s.parse::<u64>().ok())
+                            })
+                        })
+                        .unwrap_or(0);
+                    let kind = header("x-content-kind").unwrap_or("vcm");
+                    let sha = header("x-content-sha256");
+                    match store.media_put_blob(media_base, id, kind, offset, &req.body, sha) {
+                        Ok(info) => {
+                            let complete = !info.sha256.is_empty();
+                            let status = if complete { 201 } else { 202 };
+                            HttpResponseLite::json(status, &info)
+                                .with_header("Upload-Offset", info.size_bytes.to_string())
+                        }
+                        Err(e) => core_error_response(&e),
+                    }
+                }
+                "DELETE" => match store.media_delete(media_base, id) {
+                    Ok(()) => HttpResponseLite::empty(204),
+                    Err(e) => core_error_response(&e),
+                },
+                _ => HttpResponseLite::text(405, "method not allowed"),
+            }
+        }
+        (_, "/api/v1/status")
+        | (_, "/api/v1/pull")
+        | (_, "/api/v1/push")
+        | (_, "/api/v1/media/manifest") => HttpResponseLite::text(405, "method not allowed"),
+        _ => HttpResponseLite::text(404, "not found"),
+    }
 }
 
 #[cfg(test)]
@@ -644,5 +924,228 @@ mod tests {
             tomb.deleted_at.is_some(),
             "tombstone должен быть в manifest"
         );
+    }
+
+    #[test]
+    fn http_router_full_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("pc");
+        fs::create_dir_all(&base).unwrap();
+        let store = VaultSyncStore::new(&base);
+        let seed = dir.path().join("seed.kdbx");
+        new_vault_file(&seed);
+        let seed_bytes = fs::read(&seed).unwrap();
+        let mut headers = BTreeMap::new();
+
+        // status без vault → 400; до push → 404.
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/status".into(),
+                headers: headers.clone(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 400);
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/status?vault=vault.kdbx".into(),
+                headers: headers.clone(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 404);
+
+        // push с If-Match: new → 200 + ETag; затем status/pull/304.
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "POST".into(),
+                target: "/api/v1/push?vault=vault.kdbx".into(),
+                headers: BTreeMap::from([("if-match".into(), "new".into())]),
+                body: seed_bytes.clone(),
+            },
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let etag = r.header("ETag").unwrap().trim_matches('"').to_string();
+        assert_eq!(etag.len(), 64);
+
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/status?vault=vault.kdbx".into(),
+                headers: headers.clone(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 200);
+        let st: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(st["etag_sha256"], etag);
+
+        headers.insert("if-none-match".into(), format!("\"{etag}\""));
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/pull?vault=vault.kdbx".into(),
+                headers: headers.clone(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 304);
+        assert!(r.body.is_empty());
+
+        headers.clear();
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/pull?vault=vault.kdbx".into(),
+                headers: headers.clone(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, seed_bytes);
+
+        // push со старым etag → 409 с current_etag.
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "POST".into(),
+                target: "/api/v1/push?vault=vault.kdbx".into(),
+                headers: BTreeMap::from([("if-match".into(), "deadbeef".into())]),
+                body: seed_bytes.clone(),
+            },
+        );
+        assert_eq!(r.status, 409);
+        let conflict: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(conflict["current_etag"], etag);
+
+        // media: manifest пуст → PUT части → PUT завершение с SHA → Range GET 206 → DELETE 204.
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/media/manifest".into(),
+                headers: BTreeMap::new(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 200);
+        let manifest: Vec<MediaBlobInfo> = serde_json::from_slice(&r.body).unwrap();
+        assert!(manifest.is_empty());
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let blob: Vec<u8> = (0..3000).map(|i| (i % 251) as u8).collect();
+        let sha = sha256_hex(&blob);
+        let split = 1200;
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "PUT".into(),
+                target: format!("/api/v1/media/blob/{id}"),
+                headers: BTreeMap::from([
+                    ("x-content-kind".into(), "vcm".into()),
+                    ("upload-offset".into(), "0".into()),
+                ]),
+                body: blob[..split].to_vec(),
+            },
+        );
+        assert_eq!(r.status, 202);
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "PUT".into(),
+                target: format!("/api/v1/media/blob/{id}"),
+                headers: BTreeMap::from([
+                    ("x-content-kind".into(), "vcm".into()),
+                    ("upload-offset".into(), split.to_string()),
+                    ("x-content-sha256".into(), sha.clone()),
+                ]),
+                body: blob[split..].to_vec(),
+            },
+        );
+        assert_eq!(r.status, 201, "{}", String::from_utf8_lossy(&r.body));
+
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: format!("/api/v1/media/blob/{id}"),
+                headers: BTreeMap::from([("range".into(), "bytes=100-199".into())]),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 206);
+        assert_eq!(r.body, blob[100..200]);
+        assert_eq!(
+            r.header("Content-Range").unwrap(),
+            format!("bytes 100-199/{}", blob.len())
+        );
+
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "DELETE".into(),
+                target: format!("/api/v1/media/blob/{id}"),
+                headers: BTreeMap::new(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 204);
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/media/manifest".into(),
+                headers: BTreeMap::new(),
+                body: vec![],
+            },
+        );
+        let manifest: Vec<MediaBlobInfo> = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(manifest.len(), 1);
+        assert!(manifest[0].deleted_at.is_some());
+
+        // Неизвестный путь и method.
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "GET".into(),
+                target: "/api/v1/unknown".into(),
+                headers: BTreeMap::new(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 404);
+        let r = handle_http(
+            &store,
+            &base,
+            &HttpRequestLite {
+                method: "DELETE".into(),
+                target: "/api/v1/status?vault=vault.kdbx".into(),
+                headers: BTreeMap::new(),
+                body: vec![],
+            },
+        );
+        assert_eq!(r.status, 405);
     }
 }

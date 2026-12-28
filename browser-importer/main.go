@@ -28,6 +28,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	includeSecrets := fs.Bool("secrets", true, "включать расшифрованные пароли в вывод")
 	pretty := fs.Bool("pretty", true, "форматировать JSON с отступами")
 	browsersFlag := fs.String("browsers", "", "фильтр: имена браузеров через запятую (подстрока, без учёта регистра)")
+	firefoxMasterPassword := fs.String("firefox-master-password", "", "Primary Password Firefox NSS (если установлен; по умолчанию пустой)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -71,9 +72,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			filter[strings.ToLower(strings.TrimSpace(b))] = true
 		}
 		*includeSecrets = req.IncludeSecrets
+		if req.FirefoxMasterPassword != "" {
+			*firefoxMasterPassword = req.FirefoxMasterPassword
+		}
 	}
 
-	out := buildOutput(filter, *includeSecrets)
+	out := buildOutput(filter, *includeSecrets, *firefoxMasterPassword)
 	var data []byte
 	var err error
 	if *pretty {
@@ -92,7 +96,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // buildOutput обходит все 29 браузеров, находит профили, теневые копии и записи.
-func buildOutput(filter map[string]bool, includeSecrets bool) ImportOutput {
+func buildOutput(filter map[string]bool, includeSecrets bool, firefoxMasterPassword string) ImportOutput {
 	out := ImportOutput{
 		SchemaVersion: SchemaVersion,
 		Tool:          "vaultcore-browser-pull",
@@ -124,7 +128,7 @@ func buildOutput(filter map[string]bool, includeSecrets bool) ImportOutput {
 			if def.Family == FamilyChromium {
 				recs, errs = readChromiumProfile(filepath.Join(prof, "Login Data"), name, def.Name)
 			} else {
-				recs, errs = readFirefoxProfile(prof, name, def.Name)
+				recs, errs = readFirefoxProfile(prof, name, def.Name, firefoxMasterPassword)
 			}
 			res.Errors = append(res.Errors, errs...)
 			for _, r := range recs {

@@ -29,6 +29,12 @@ rand = "0.8"
 quick-xml = "0.37"
 arboard = "3"
 tiny_http = "0.12"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.13"
+mdns-sd = "0.23"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -36,6 +42,9 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_Security_Cryptography",
   "Win32_System_Memory",
+  "Win32_Networking_WinSock",
+  "Win32_Devices_Bluetooth",
+  "Win32_System_Com",
 ] }
 windows = { version = "0.58", features = [
   "Media_Ocr",
