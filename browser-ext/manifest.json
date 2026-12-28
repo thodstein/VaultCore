@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "VaultCore",
+  "version": "1.0.0",
+  "description": "Автозаполнение логинов, паролей и TOTP из локального VaultCore (KDBX 4.1). Zero-Knowledge, без облака.",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging", "activeTab", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "VaultCore",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "vaultcore@thodstein.dev",
+      "strict_min_version": "121.0"
+    }
+  }
+}

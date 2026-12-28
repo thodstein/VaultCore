@@ -1,0 +1,26 @@
+{
+  "name": "vaultcore-browser-ext",
+  "private": true,
+  "version": "1.0.0",
+  "description": "VaultCore browser extension — Manifest V3 (Chromium + Firefox) + native proxy (keepassxc-browser style)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsgo --noEmit",
+    "typecheck:tsc": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/chrome": "^0.0.287",
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2",
+    "esbuild": "^0.24.2",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.1"
+  }
+}

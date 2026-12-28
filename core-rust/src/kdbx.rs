@@ -852,6 +852,39 @@ impl Vault {
     }
 }
 
+/// Версия записи из `<History>`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HistoryView {
+    pub fields: BTreeMap<String, String>,
+    pub modified: Option<String>,
+}
+
+impl Vault {
+    /// История изменений записи (новые версии первыми).
+    pub fn entry_history(&self, uuid: &str) -> CoreResult<Vec<HistoryView>> {
+        let eid = EntryId::from_uuid(parse_uuid(uuid)?);
+        let entry = self
+            .db
+            .entry(eid)
+            .ok_or_else(|| CoreError::NotFound(format!("запись {uuid}")))?;
+        let mut out = Vec::new();
+        if let Some(h) = &entry.history {
+            for v in h.get_entries() {
+                let fields: BTreeMap<String, String> = v
+                    .fields
+                    .iter()
+                    .map(|(k, val)| (k.clone(), val.get().clone()))
+                    .collect();
+                out.push(HistoryView {
+                    fields,
+                    modified: fmt_dt(v.times.last_modification),
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
 fn tmp_path_for(path: &Path) -> PathBuf {
     let mut name = path
         .file_name()
