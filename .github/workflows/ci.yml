@@ -106,7 +106,7 @@ jobs:
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          cargo-lock-path: core-rust/Cargo.lock
+          working-directory: core-rust
 
   android-check:
     name: Android (cargo-ndk + Gradle lint & unit tests)
@@ -132,7 +132,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Rust + Android targets
         if: steps.check.outputs.exists == 'true'
@@ -206,7 +206,7 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: desktop-win/pnpm-lock.yaml
 
@@ -271,7 +271,7 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: browser-ext/pnpm-lock.yaml
 
@@ -307,7 +307,7 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: "1.23"
           cache-dependency-path: browser-importer/go.sum
 
       - name: Vet, test & compile Go module
