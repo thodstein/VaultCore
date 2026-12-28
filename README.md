@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File scripts/fetch-ocr-models.ps1
 - **Медиа-сейф `.vcm`**: XChaCha20-Poly1305 чанками 1 МиБ до 4 ГиБ, Random-Access Seek, Media3 `EncryptedVcmDataSource`, loopback HTTP 206 на Windows, EXIF/GPS-очистка через WebP, потоковый `mediaWriterStart`, защищённая камера мимо DCIM, Duress-изоляция `media-decoy`.
 - **Синхронизация**: HTTPS/mTLS сервер 18443 + mDNS `_vaultcore._tcp.local.` + QR-сопряжение; Android-клиент (mTLS-сертификат ECDSA P-256, pinning, 409→merge, медиа Range/докачка); Bluetooth RFCOMM SPP UUID `a7e3c901-…` с Win32 `AF_BTH` сервером и E2E X25519/XChaCha20; WebDAV; P2P QUIC `iroh` (desktop); FileWatcher, `adb reverse`, OTG/Syncthing-бэкап.
 - **Браузеры**: MV3-расширение (автозаполнение, TOTP, сохранение форм, анти-фишинг) + `vaultcore-proxy.exe` (X25519/XSalsa20, WebAuthn Passkeys P-256 create/get); Go-импортер 29 браузеров (Chromium v10/v11/v20 AES-GCM, Firefox NSS `key4.db`/`logins.json`/`logins.db` с Primary Password).
-- **Релиз**: 6 секретов настроены (`scripts/setup-release-keys.ps1`), `release.yml` собирает подписанные APK + MSI/NSIS + ZIP расширения + `latest.json`/`SHA256SUMS.txt` по тегу `v*.*.*`.
+- **Релиз**: [v1.0.0](https://github.com/thodstein/VaultCore/releases/tag/v1.0.0) опубликован (подписанные Android APK + Windows MSI/NSIS + ZIP расширения + `latest.json`/`SHA256SUMS.txt`); 6 секретов настроены (`scripts/setup-release-keys.ps1`), `release.yml` повторяет сборку по любому тегу `v*.*.*`.
 
 ## Политики
 

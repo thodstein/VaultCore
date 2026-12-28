@@ -66,3 +66,8 @@
 - [android] В `build.gradle.kts` внутри `signingConfigs.create("release")` локальные `val keyAlias/keyPassword` перекрываются свойствами receiver → `keyAlias = keyAlias` был самоприсваиванием (null) и `packageRelease` падал «missing required property keyPassword»; переименованы в `envKeyAlias/envKeyPassword/envKeystorePassword/envKeystorePath`.
 - [release] `keytool -storetype PKCS12` игнорирует отдельный `-keypass` (ключ получает store-пароль); скрипт `setup-release-keys.ps1` исправлен на `$androidKeyPass = $androidStorePass`, секрет `ANDROID_KEY_PASSWORD` обновлён.
 - [release] Итог `v1.0.0-rc.1` (run 52315289762): APK 188 003 762 Б, MSI 10 379 264 Б, NSIS 7 092 149 Б, ZIP 28 317 Б, `latest.json` + `SHA256SUMS.txt` опубликованы; локальный `pnpm tauri build` с production-парой из backup: MSI 9.89 MiB + NSIS 6.76 MiB + `.sig`; локальный `assembleRelease` с production keystore: `app-release.apk` 186.7 MiB, apksigner v2 verified, CN=VaultCore Personal.
+
+## release v1.0.0 (2026-12-29)
+
+- [release] Финальный тег `v1.0.0` (commit `5cfa402`) прошёл workflow `release.yml` (run 52362843550): APK 188 003 754 Б, MSI 10 379 264 Б, NSIS 7 096 044 Б, ZIP 28 317 Б, `latest.json` version `1.0.0` (совпадает с `tauri.conf.json`/Android `versionName`), `SHA256SUMS.txt`; CI run 52362834189 success.
+- [release] Публикация `latest.json`/`gh release create` требует checkout в publish-job; формат `SHA256SUMS`/`latest.json` стабилен между rc и финалом.
