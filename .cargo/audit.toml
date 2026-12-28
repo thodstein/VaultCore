@@ -1,0 +1,11 @@
+# Конфигурация cargo-audit для VaultCore (core-rust/Cargo.lock).
+#
+# RUSTSEC-2026-0620 (curve25519-dalek 4.1.4: Scalar Multiplication Arithmetic Bug in AVX-512 Backend):
+#   - уязвимость затрагивает ТОЛЬКО Edwards/Ristretto-умножение на AVX-512 backend;
+#   - в VaultCore curve25519-dalek используется исключительно транзитивно через x25519-dalek 2.x
+#     (X25519 — x-only умножение, которое в advisory явно указано как НЕ затронутое);
+#   - AVX-512 backend не включается (сборка на стабильном Rust без target-feature=+avx512*),
+#     поэтому уязвимый код не компилируется в бинарники.
+# Игнорируем до обновления x25519-dalek/curve25519-dalek >= 5.1.0.
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]
