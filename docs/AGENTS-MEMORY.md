@@ -59,3 +59,10 @@
 - [release] `scripts/setup-release-keys.ps1` под Windows PowerShell 5.1 требует UTF-8 BOM + CRLF (иначе here-string ломается на кириллице); ключи созданы, 6 секретов загружены, `tauri.conf.json` pubkey обновлён.
 
 - [sync] iroh 1.7 минимально собирается с `default-features = false, features = ["tls-ring"]`; `Endpoint::builder(presets::N0).secret_key(key).alpns(vec![...]).bind()`, `EndpointAddr::new(public)` (или `from_parts(id, [TransportAddr::Ip(addr)])`), `conn.open_bi()/accept_bi()`, `RecvStream::read` возвращает `Result<Option<usize>, _>`, `SendStream::finish()` без await. Источник: desktop-win/src-tauri/src/p2p_iroh.rs.
+
+## release (2026-12-29)
+
+- [release] `gh release create ... --generate-notes` в job без `actions/checkout` падает `fatal: not a git repository`; в publish-release добавлен checkout (фикс в `.github/workflows/release.yml`).
+- [android] В `build.gradle.kts` внутри `signingConfigs.create("release")` локальные `val keyAlias/keyPassword` перекрываются свойствами receiver → `keyAlias = keyAlias` был самоприсваиванием (null) и `packageRelease` падал «missing required property keyPassword»; переименованы в `envKeyAlias/envKeyPassword/envKeystorePassword/envKeystorePath`.
+- [release] `keytool -storetype PKCS12` игнорирует отдельный `-keypass` (ключ получает store-пароль); скрипт `setup-release-keys.ps1` исправлен на `$androidKeyPass = $androidStorePass`, секрет `ANDROID_KEY_PASSWORD` обновлён.
+- [release] Итог `v1.0.0-rc.1` (run 52315289762): APK 188 003 762 Б, MSI 10 379 264 Б, NSIS 7 092 149 Б, ZIP 28 317 Б, `latest.json` + `SHA256SUMS.txt` опубликованы; локальный `pnpm tauri build` с production-парой из backup: MSI 9.89 MiB + NSIS 6.76 MiB + `.sig`; локальный `assembleRelease` с production keystore: `app-release.apk` 186.7 MiB, apksigner v2 verified, CN=VaultCore Personal.
