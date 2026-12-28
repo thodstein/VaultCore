@@ -395,6 +395,9 @@ jobs:
     needs: [prepare, build-android, build-windows, build-browser-ext]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
         with:
