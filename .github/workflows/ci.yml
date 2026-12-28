@@ -1,0 +1,320 @@
+name: VaultCore CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  policy-guard:
+    name: Policy Guard (Zero Python & Zero Secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enforce ZERO Python policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY_FILES=$(git ls-files '*.py' '*.pyw' '*requirements*.txt' 'pyproject.toml' 'Pipfile' || true)
+          if [ -n "$PY_FILES" ]; then
+            echo "::error::Python files are strictly forbidden in VaultCore!"
+            echo "$PY_FILES"
+            exit 1
+          fi
+          echo "OK: 0 Python files detected."
+
+      - name: Enforce ZERO Secrets in Git policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          SECRET_FILES=$(git ls-files '*.jks' '*.keystore' '*.p12' '*.pfx' '*.vcm' '*.vct' '*tauri*.key' '*SECRETS_BACKUP*' '.env' '.env.*' || true)
+          if [ -n "$SECRET_FILES" ]; then
+            echo "::error::Forbidden secret or private vault artifacts detected in Git!"
+            echo "$SECRET_FILES"
+            exit 1
+          fi
+          KDBX_FILES=$(git ls-files '*.kdbx' | grep -v '^tests/fixtures/' || true)
+          if [ -n "$KDBX_FILES" ]; then
+            echo "::error::Personal .kdbx database files must not be committed outside tests/fixtures/!"
+            echo "$KDBX_FILES"
+            exit 1
+          fi
+          echo "OK: 0 forbidden secret artifacts in Git."
+
+  core-rust:
+    name: Rust Core (fmt, clippy, test, audit)
+    needs: policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check core-rust presence
+        id: check
+        shell: bash
+        run: |
+          if [ -f "core-rust/Cargo.toml" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "core-rust/Cargo.toml not found yet (Stage 0 scaffold). Skipping."
+          fi
+
+      - name: Setup Rust toolchain
+        if: steps.check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        if: steps.check.outputs.exists == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core-rust -> target
+
+      - name: Format check
+        if: steps.check.outputs.exists == 'true'
+        working-directory: core-rust
+        run: cargo fmt --all -- --check
+
+      - name: Clippy check (-D warnings)
+        if: steps.check.outputs.exists == 'true'
+        working-directory: core-rust
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Unit & Integration tests
+        if: steps.check.outputs.exists == 'true'
+        working-directory: core-rust
+        run: cargo test --all-features
+
+      - name: Security audit (cargo-audit)
+        if: steps.check.outputs.exists == 'true'
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          cargo-lock-path: core-rust/Cargo.lock
+
+  android-check:
+    name: Android (cargo-ndk + Gradle lint & unit tests)
+    needs: [policy-guard, core-rust]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check android-app presence
+        id: check
+        shell: bash
+        run: |
+          if [ -f "android-app/gradlew" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "android-app/gradlew not found yet. Skipping."
+          fi
+
+      - name: Setup JDK 17
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Rust + Android targets
+        if: steps.check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        if: steps.check.outputs.exists == 'true'
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Cache Cargo
+        if: steps.check.outputs.exists == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core-rust -> target
+
+      - name: Build Rust .so libraries via cargo-ndk
+        if: steps.check.outputs.exists == 'true'
+        working-directory: core-rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../android-app/app/src/main/jniLibs
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            --platform 29 \
+            -o ../android-app/app/src/main/jniLibs \
+            build --release
+
+      - name: Setup Gradle cache
+        if: steps.check.outputs.exists == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android Lint & Unit Tests
+        if: steps.check.outputs.exists == 'true'
+        working-directory: android-app
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew lint testDebugUnitTest --no-daemon
+
+  desktop-win-check:
+    name: Windows Desktop (Tauri 2 + TypeScript)
+    needs: [policy-guard, core-rust]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check desktop-win presence
+        id: check
+        shell: pwsh
+        run: |
+          if (Test-Path "desktop-win/package.json") {
+            "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "desktop-win/package.json not found yet. Skipping."
+          }
+
+      - name: Setup pnpm
+        if: steps.check.outputs.exists == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: desktop-win/pnpm-lock.yaml
+
+      - name: Setup Rust toolchain
+        if: steps.check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo
+        if: steps.check.outputs.exists == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core-rust -> target
+            desktop-win/src-tauri -> target
+
+      - name: Frontend install, typecheck, lint & build
+        if: steps.check.outputs.exists == 'true'
+        working-directory: desktop-win
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run build
+
+      - name: Tauri Rust backend Clippy & Tests
+        if: steps.check.outputs.exists == 'true'
+        working-directory: desktop-win/src-tauri
+        shell: pwsh
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+  browser-ext-check:
+    name: Browser Extension (Manifest V3)
+    needs: policy-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check browser-ext presence
+        id: check
+        shell: bash
+        run: |
+          if [ -f "browser-ext/package.json" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "browser-ext/package.json not found yet. Skipping."
+          fi
+
+      - name: Setup pnpm
+        if: steps.check.outputs.exists == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js 22
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: browser-ext/pnpm-lock.yaml
+
+      - name: Typecheck, lint & build extension
+        if: steps.check.outputs.exists == 'true'
+        working-directory: browser-ext
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run build
+
+  browser-importer-go:
+    name: Optional Browser Importer (Go Level 1B)
+    needs: policy-guard
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check browser-importer presence
+        id: check
+        shell: pwsh
+        run: |
+          if (Test-Path "browser-importer/go.mod") {
+            "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "browser-importer/go.mod not found yet. Skipping."
+          }
+
+      - name: Setup Go 1.23
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: browser-importer/go.sum
+
+      - name: Vet, test & compile Go module
+        if: steps.check.outputs.exists == 'true'
+        working-directory: browser-importer
+        shell: pwsh
+        run: |
+          go vet ./...
+          go test ./...
+          go build -trimpath -ldflags="-s -w" -o vaultcore-browser-pull.exe ./...

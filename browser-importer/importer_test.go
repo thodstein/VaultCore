@@ -1,0 +1,223 @@
+package main
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTwentyNineBrowsers(t *testing.T) {
+	if len(AllBrowsers) != 29 {
+		t.Fatalf("expected 29 browsers, got %d", len(AllBrowsers))
+	}
+	seen := map[string]bool{}
+	chromium, gecko := 0, 0
+	for _, b := range AllBrowsers {
+		if b.Name == "" || len(b.Paths) == 0 {
+			t.Fatalf("invalid browser definition: %+v", b)
+		}
+		if seen[b.Name] {
+			t.Fatalf("duplicate browser: %s", b.Name)
+		}
+		seen[b.Name] = true
+		switch b.Family {
+		case FamilyChromium:
+			chromium++
+		case FamilyGecko:
+			gecko++
+		default:
+			t.Fatalf("unknown family %q for %s", b.Family, b.Name)
+		}
+	}
+	if chromium == 0 || gecko == 0 {
+		t.Fatalf("expected both families, got chromium=%d gecko=%d", chromium, gecko)
+	}
+}
+
+func TestETLDPlusOne(t *testing.T) {
+	cases := map[string]string{
+		"https://www.example.com/login":      "example.com",
+		"https://accounts.example.co.uk/a":   "example.co.uk",
+		"http://sub.user.github.io/repo":     "user.github.io",
+		"https://example.com":                "example.com",
+		"https://a.b.c.example.org/path?x=1": "example.org",
+		"not a url":                          "",
+	}
+	for in, want := range cases {
+		if got := eTLDPlusOne(in); got != want {
+			t.Errorf("eTLDPlusOne(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestChromeTime(t *testing.T) {
+	// 13300000000000000 (100ns since 1601) → 2022-06-18T04:26:40Z.
+	if got := chromeTime(13300000000000000); got != 1655526400 {
+		t.Errorf("chromeTime = %d, want 1655526400", got)
+	}
+	if chromeTime(0) != 0 || chromeTime(-5) != 0 {
+		t.Error("non-positive chrome time must map to 0")
+	}
+}
+
+func TestDecryptChromiumV10AESGCM(t *testing.T) {
+	key := bytes.Repeat([]byte{0x42}, 32)
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
+	nonce := bytes.Repeat([]byte{0x01}, 12)
+	hostHash := bytes.Repeat([]byte{0xAB}, 32)
+	plain := append(append([]byte{}, hostHash...), []byte("S3cret-Pass!")...)
+	ct := gcm.Seal(nil, nonce, plain, nil)
+	blob := append([]byte("v10"), nonce...)
+	blob = append(blob, ct...)
+
+	pw, status, err := decryptChromiumPassword(blob, key)
+	if err != nil || status != "decrypted" || pw != "S3cret-Pass!" {
+		t.Fatalf("v10 decrypt: pw=%q status=%q err=%v", pw, status, err)
+	}
+	// Неверный ключ → ошибка, без паники.
+	if _, _, err := decryptChromiumPassword(blob, bytes.Repeat([]byte{0x43}, 32)); err == nil {
+		t.Error("expected error with wrong key")
+	}
+	// Обрезанный blob.
+	if _, _, err := decryptChromiumPassword([]byte("v10short"), key); err == nil {
+		t.Error("expected error with truncated blob")
+	}
+}
+
+func TestV20AppBoundIsReportedNotCrashed(t *testing.T) {
+	blob := append([]byte("v20"), bytes.Repeat([]byte{0}, 40)...)
+	pw, status, err := decryptChromiumPassword(blob, bytes.Repeat([]byte{1}, 32))
+	if status != "skipped_app_bound" || err == nil || pw != "" {
+		t.Fatalf("v20: pw=%q status=%q err=%v", pw, status, err)
+	}
+}
+
+func TestShadowCopyWipesAndRemoves(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "Login Data")
+	content := []byte("SQLite format 3\x00" + strings.Repeat("secret", 1000))
+	if err := os.WriteFile(src, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst, cleanup, err := shadowCopy(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(copied, content) {
+		t.Fatalf("shadow content mismatch: %v", err)
+	}
+	// Оригинал не изменён.
+	orig, _ := os.ReadFile(src)
+	if !bytes.Equal(orig, content) {
+		t.Fatal("original was modified")
+	}
+	tmpDir := filepath.Dir(dst)
+	cleanup()
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("shadow copy must be removed after cleanup: %v", err)
+	}
+	if _, err := os.Stat(tmpDir); !os.IsNotExist(err) {
+		t.Fatalf("shadow temp dir must be removed: %v", err)
+	}
+}
+
+func TestShadowCopyMissingFile(t *testing.T) {
+	if _, _, err := shadowCopy(filepath.Join(t.TempDir(), "nope")); err == nil {
+		t.Fatal("expected error for missing file")
+	}
+}
+
+func TestRunListReports29Browsers(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--list"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("run --list code=%d stderr=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "29 браузеров") {
+		t.Fatalf("list output unexpected: %s", out.String())
+	}
+	// 29 строк браузеров.
+	lines := 0
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "[") {
+			lines++
+		}
+	}
+	if lines != 29 {
+		t.Fatalf("expected 29 browser lines, got %d", lines)
+	}
+}
+
+func TestRunStdioReturnsValidJSONSchema(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	// Пустой запрос: браузеров в CI нет → валидный пустой отчёт, а не мусор в stdout.
+	code := run([]string{"--stdio"}, strings.NewReader(`{"browsers":["__nonexistent__"],"include_secrets":false}`+"\n"), &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("stdio code=%d stderr=%s", code, errBuf.String())
+	}
+	var parsed ImportOutput
+	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
+		t.Fatalf("stdout is not valid JSON: %v (%s)", err, out.String())
+	}
+	if parsed.SchemaVersion != SchemaVersion || parsed.Tool != "vaultcore-browser-pull" {
+		t.Fatalf("unexpected header: %+v", parsed)
+	}
+	if len(parsed.Results) != 0 {
+		t.Fatalf("filtered request should yield no browsers, got %+v", parsed.Results)
+	}
+}
+
+func TestRunStdioRejectsBadJSON(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--stdio"}, strings.NewReader("{bad json\n"), &out, &errBuf); code == 0 {
+		t.Fatal("expected non-zero code for invalid JSON")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("nothing must be written to stdout on invalid request, got %q", out.String())
+	}
+}
+
+func TestReadChromiumProfileFromSQLiteShadow(t *testing.T) {
+	// Создаём SQLite-базу Login Data с одной записью и проверяем полный путь shadowCopy → query.
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "User Data", "Default")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(profileDir, "Login Data")
+	db, err := openSQLiteWritable(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE logins (origin_url TEXT, action_url TEXT, username_value TEXT, password_value BLOB, date_created INTEGER, date_last_used INTEGER, blacklisted_by_user INTEGER)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO logins VALUES ('https://github.com/login','https://github.com/session','octocat', X'', 0, 0, 0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	recs, errs := readChromiumProfile(dbPath, "Default", "Google Chrome")
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("expected 1 record, got %d", len(recs))
+	}
+	r := recs[0]
+	if r.Username != "octocat" || r.Domain != "github.com" || r.Browser != "Google Chrome" {
+		t.Fatalf("unexpected record: %+v", r)
+	}
+	// Исходная база не должна остаться с -wal/-journal, временный каталог удалён.
+	entries, _ := os.ReadDir(filepath.Join(dir, "User Data", "Default"))
+	if len(entries) != 1 {
+		t.Fatalf("unexpected extra files left in profile: %v", entries)
+	}
+}

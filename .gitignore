@@ -1,0 +1,78 @@
+# ===== VaultCore: секреты и приватные хранилища (ЗАПРЕЩЕНО коммитить) =====
+*.kdbx
+!tests/fixtures/**/*.kdbx
+!core-rust/tests/fixtures/**/*.kdbx
+*.kdbx.tmp
+*.kdbx.bak
+*.kdbx.*.bak
+*.kdbx.key
+*.key
+*.keyx
+*.vcm
+*.vct
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.der
+*.crt
+*.cer
+*.mobileprovision
+.env
+.env.*
+!.env.example
+secrets/
+VaultCore_Release_Secrets_BACKUP/
+*SECRETS_BACKUP*
+*tauri*.key
+*.sig
+# ===== локальные медиа-сейфы и бэкапы =====
+media-vault/
+vault-backups/
+*.tmp
+
+# ===== Rust =====
+target/
+**/target/
+Cargo.lock.bak
+**/uniffi-bindings/
+
+# ===== Node / Tauri / расширение =====
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+*.tsbuildinfo
+desktop-win/src-tauri/gen/
+desktop-win/src-tauri/target/
+browser-ext/dist-firefox/
+
+# ===== Android / Gradle =====
+.gradle/
+**/.gradle/
+**/build/
+android-app/local.properties
+android-app/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+android-app/app/src/main/jniLibs/*/*.so
+
+# ===== Go =====
+browser-importer/vaultcore-browser-pull.exe
+browser-importer/*.test
+browser-importer/coverage.out
+
+# ===== IDE / OS =====
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+
+# ===== Локальные черновики (не часть репозитория) =====
+*.docx
