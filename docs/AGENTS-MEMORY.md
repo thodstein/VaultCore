@@ -30,3 +30,16 @@
 - [process] В окружении Windows локальные `ANDROID_HOME`/`NDK_HOME` не заданы; SDK — `C:\Users\<user>\AppData\Local\Android\Sdk`, NDK 28.2.13676358 / 30.0.16248370, build-tools 35.0.0/36.0.0, `JAVA_HOME=D:\tools\jdk-21`. Источник: аудит окружения Этапа 0.
 - [process] `cargo clippy --all-targets --all-features -- -D warnings` включает UniFFI `cli`-фичу; бинарь `uniffi-bindgen` собирается только с `--features cli`. Источник: `core-rust/Cargo.toml`.
 - [process] Powershell `Get-Content` без `-Encoding UTF8` портит кириллицу в regex-скриптах — читать/писать файлы через `[IO.File]::ReadAllText(..., UTF8)`. Источник: инцидент при дедупликации Diceware-списков.
+
+## android
+
+- [android] `CredentialProviderService` (API 34+) требует реализации `onBeginGetCredential`, `onBeginCreateCredential`, `onClearCredentialState`; типы запроса — `android.service.credentials.*`, исключения — `android.credentials.*` (`ClearCredentialStateRequest` лежит в `android.service.credentials`, а `ClearCredentialStateException` — в `android.credentials`). Источник: `javap android.service.credentials.CredentialProviderService`, `android-app/.../VaultCredentialProviderService.kt`.
+- [android] В платформенных стилях compileSdk 35 нет `Theme.Material.Translucent` / `Theme.Material.Translucent.NoTitleBar`; для прозрачной Activity использовать `@android:style/Theme.Translucent.NoTitleBar`. Источник: ошибка AAPT при `processDebugResources`.
+- [android] В UniFFI Kotlin `u64` → `ULong`, `u32` → `UInt`: `totpCode(uri, unixTime.toULong())`, `mediaReadRange(..., offset.toULong(), len.toUInt())`; `FfiMediaMeta.originalSize` тип `ULong`. Источник: сгенерированный `uniffi/core_rust/core_rust.kt`.
+- [android] ONNX Runtime `OrtSession.Result` для выхода `[1,T,C]` отдаёт `Array<Array<FloatArray>>`: `first[0] as Array<FloatArray>` — это шаги, каждый `FloatArray` — логиты классов. Источник: `android-app/.../ocr/OcrEngine.kt`.
+
+## ci / desktop
+
+- [ci] `taiki-e/install-action@cargo-ndk` — невалидная ссылка (action не резолвится даже при `if: false` и валит job); правильно: `uses: taiki-e/install-action@v2` + `with: tool: cargo-ndk`. Источник: failed run 52286524968.
+- [ci] `rustsec/audit-check@v2` падает при предупреждениях (unmaintained) без права `checks: write`; надёжнее `cargo-audit` CLI + `.cargo/audit.toml` (`[advisories] ignore = [...]`). Источник: `.github/workflows/ci.yml`, `.cargo/audit.toml`.
+- [desktop] Tauri `tauri build` с `createUpdaterArtifacts` требует валидный base64 `plugins.updater.pubkey` и `TAURI_SIGNING_PRIVATE_KEY` в окружении; placeholder-строка в pubkey валит этап подписи уже после сборки MSI/NSIS. Источник: `desktop-win/src-tauri/tauri.conf.json`.
