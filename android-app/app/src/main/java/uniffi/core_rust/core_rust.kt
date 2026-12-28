@@ -733,6 +733,26 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_core_rust_checksum_func_media_clear_previews(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_encrypt_bytes(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_encrypt_file(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_get_preview(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_list(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_put_preview(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_read_range(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_remove(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_media_storage_stats_json(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_totp_code(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_audit_json(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_close_vault(
@@ -841,6 +861,26 @@ internal object UniffiLib {
     external fun uniffi_core_rust_fn_method_vaultcoreengine_update_entry(`ptr`: Long,`uuid`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`url`: RustBuffer.ByValue,`notes`: RustBuffer.ByValue,`entryType`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_vault_info(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_clear_previews(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_core_rust_fn_func_media_encrypt_bytes(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_encrypt_file(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`sourcePath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_get_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_list(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_put_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`webpBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_func_media_read_range(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`offset`: Long,`len`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_remove(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_func_media_storage_stats_json(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_totp_code(`otpauthUri`: RustBuffer.ByValue,`unixTime`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_core_rust_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -961,6 +1001,36 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_core_rust_checksum_func_media_clear_previews() and 0xFFFF) != 35725) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_bytes() and 0xFFFF) != 5056) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_encrypt_file() and 0xFFFF) != 1391) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_get_preview() and 0xFFFF) != 55118) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_list() and 0xFFFF) != 31398) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_put_preview() and 0xFFFF) != 1039) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_read_range() and 0xFFFF) != 24426) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_remove() and 0xFFFF) != 7434) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_media_storage_stats_json() and 0xFFFF) != 49739) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_totp_code() and 0xFFFF) != 49479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_audit_json() and 0xFFFF) != 59491) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1304,6 +1374,25 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
     }
 }
 
@@ -2178,6 +2267,67 @@ public object FfiConverterTypeFfiGroup: FfiConverterRustBuffer<FfiGroup> {
 
 
 /**
+ * Метаданные медиа-блоба `.vcm` для Kotlin.
+ */
+data class FfiMediaMeta (
+    var `id`: kotlin.String
+    , 
+    var `kind`: kotlin.String
+    , 
+    var `originalSize`: kotlin.ULong
+    , 
+    var `chunkCount`: kotlin.UInt
+    , 
+    var `fileSize`: kotlin.ULong
+    , 
+    var `createdAt`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMediaMeta: FfiConverterRustBuffer<FfiMediaMeta> {
+    override fun read(buf: ByteBuffer): FfiMediaMeta {
+        return FfiMediaMeta(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMediaMeta) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterULong.allocationSize(value.`originalSize`) +
+            FfiConverterUInt.allocationSize(value.`chunkCount`) +
+            FfiConverterULong.allocationSize(value.`fileSize`) +
+            FfiConverterULong.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: FfiMediaMeta, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterULong.write(value.`originalSize`, buf)
+            FfiConverterUInt.write(value.`chunkCount`, buf)
+            FfiConverterULong.write(value.`fileSize`, buf)
+            FfiConverterULong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
  * Результат слияния.
  */
 data class FfiMergeStats (
@@ -2530,6 +2680,34 @@ public object FfiConverterSequenceTypeFfiGroup: FfiConverterRustBuffer<List<FfiG
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiMediaMeta: FfiConverterRustBuffer<List<FfiMediaMeta>> {
+    override fun read(buf: ByteBuffer): List<FfiMediaMeta> {
+        val len = buf.getInt()
+        return List<FfiMediaMeta>(len) {
+            FfiConverterTypeFfiMediaMeta.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiMediaMeta>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiMediaMeta.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiMediaMeta>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiMediaMeta.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiOcrCandidate: FfiConverterRustBuffer<List<FfiOcrCandidate>> {
     override fun read(buf: ByteBuffer): List<FfiOcrCandidate> {
         val len = buf.getInt()
@@ -2590,4 +2768,175 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         }
     }
 }
+        /**
+         * Очистить кэш превью; возвращает число удалённых файлов.
+         */
+    @Throws(FfiException::class) fun `mediaClearPreviews`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_clear_previews(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Зашифровать буфер в памяти (защищённая камера: кадр сразу в `.vcm`).
+         */
+    @Throws(FfiException::class) fun `mediaEncryptBytes`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `data`: kotlin.ByteArray): FfiMediaMeta {
+            return FfiConverterTypeFfiMediaMeta.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_encrypt_bytes(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`kind`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Зашифровать файл в `.vcm` (до 4 ГиБ, потоково, чанки 1 МиБ).
+         */
+    @Throws(FfiException::class) fun `mediaEncryptFile`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `kind`: kotlin.String, `sourcePath`: kotlin.String): FfiMediaMeta {
+            return FfiConverterTypeFfiMediaMeta.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_encrypt_file(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`kind`),
+        FfiConverterString.lower(`sourcePath`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Расшифровать превью `.vct` в RAM.
+         */
+    @Throws(FfiException::class) fun `mediaGetPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_get_preview(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Список медиа-блобов в реальном каталоге `root/media-vault`.
+         */
+    @Throws(FfiException::class) fun `mediaList`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): List<FfiMediaMeta> {
+            return FfiConverterSequenceTypeFfiMediaMeta.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_list(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Сохранить зашифрованное превью `.vct` (WebP 320×320).
+         */
+    @Throws(FfiException::class) fun `mediaPutPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `webpBytes`: kotlin.ByteArray)
+        = 
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_put_preview(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),
+        FfiConverterByteArray.lower(`webpBytes`),_status)
+}
+    
+    
+
+        /**
+         * Random-Access Seek: расшифровать `len` байт с `offset` (только нужные чанки, без записи на диск).
+         */
+    @Throws(FfiException::class) fun `mediaReadRange`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String, `offset`: kotlin.ULong, `len`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_read_range(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),
+        FfiConverterULong.lower(`offset`),
+        FfiConverterUInt.lower(`len`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Удалить медиа-блоб.
+         */
+    @Throws(FfiException::class) fun `mediaRemove`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `id`: kotlin.String)
+        = 
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_remove(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`id`),_status)
+}
+    
+    
+
+        /**
+         * Статистика Storage Dashboard (JSON).
+         */
+    @Throws(FfiException::class) fun `mediaStorageStatsJson`(`root`: kotlin.String, `masterKeyHex`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_storage_stats_json(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Текущий OTP-код из полей записи (без парсинга URI на стороне Kotlin).
+         */
+    @Throws(FfiException::class) fun `totpCode`(`otpauthUri`: kotlin.String, `unixTime`: kotlin.ULong): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_totp_code(
+    
+        
+        FfiConverterString.lower(`otpauthUri`),
+        FfiConverterULong.lower(`unixTime`),_status)
+}
+    )
+    }
+    
+
 

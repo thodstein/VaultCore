@@ -3,11 +3,11 @@ name: VaultCore Release (APK + Windows MSI/NSIS + latest.json)
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - "v*.*.*"
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: "Release tag (e.g. v1.0.0)"
         required: true
         type: string
 
@@ -96,7 +96,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Rust + Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -104,7 +104,9 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -234,7 +236,7 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: desktop-win/pnpm-lock.yaml
 
@@ -357,7 +359,7 @@ jobs:
         if: steps.check.outputs.exists == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: browser-ext/pnpm-lock.yaml
 

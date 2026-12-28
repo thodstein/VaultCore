@@ -22,6 +22,9 @@
 
 ## Документация
 
+- `docs/STAGE_STATUS.md` — статус выполнения этапов 0–6 (что реализовано и проверено)
+- `docs/ENGINEERING_CONVENTIONS.md` — соглашения, перенесённые из BodyBuildHealth
+- `docs/AGENTS-MEMORY.md` — выученные факты и ловушки
 - `SPEC.md` — полное ТЗ
 - `KDBX_SCHEMA.md` — схема полей KDBX 4.1
 - `SYNC_PROTOCOL.md` — мульти-транспортная синхронизация

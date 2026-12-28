@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VaultCore</string>
+    <string name="autofill_service_label">VaultCore — автозаполнение</string>
+    <string name="accessibility_service_label">VaultCore — резервное автозаполнение</string>
+    <string name="autofill_description">Заполняет логины, пароли и TOTP из локального хранилища VaultCore (KDBX 4.1) без передачи данных в сеть.</string>
+    <string name="accessibility_description">Резервный эшелон автозаполнения VaultCore (используется, если AutofillService недоступен на устройстве Huawei/EMUI).</string>
+</resources>

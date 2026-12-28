@@ -1,0 +1,279 @@
+package com.thodstein.vaultcore.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.thodstein.vaultcore.data.VaultRepository
+import com.thodstein.vaultcore.ocr.OcrEngine
+import com.thodstein.vaultcore.security.VaultSession
+import com.thodstein.vaultcore.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.core_rust.FfiEntry
+import uniffi.core_rust.FfiMediaMeta
+import uniffi.core_rust.FfiVaultInfo
+import java.io.File
+import java.util.UUID
+
+class VaultViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+    val session = VaultSession { VaultRepository.lock() }
+    val entries: StateFlow<List<FfiEntry>> = VaultRepository.entries
+    val groups = VaultRepository.groups
+    val isOpen = VaultRepository.isOpen
+
+    private val prefs = application.getSharedPreferences("vaultcore_ui", Context.MODE_PRIVATE)
+
+    var themeMode by mutableStateOf(
+        runCatching { ThemeMode.valueOf(prefs.getString("theme", ThemeMode.DARK.name) ?: "DARK") }.getOrDefault(ThemeMode.DARK),
+    )
+        private set
+
+    var autoLockSeconds by mutableStateOf(prefs.getInt("autolock_seconds", 120))
+        private set
+
+    var lastError by mutableStateOf<String?>(null)
+    var lastNotice by mutableStateOf<String?>(null)
+
+    private val _pendingOcrText = MutableStateFlow<String?>(null)
+    val pendingOcrText: StateFlow<String?> = _pendingOcrText
+
+    private val _mediaItems = MutableStateFlow<List<FfiMediaMeta>>(emptyList())
+    val mediaItems: StateFlow<List<FfiMediaMeta>> = _mediaItems
+
+    private val _pendingMediaUris = MutableStateFlow<List<String>>(emptyList())
+    val pendingMediaUris: StateFlow<List<String>> = _pendingMediaUris
+
+    val cameraOcrAvailable: Boolean by lazy { OcrEngine(application).isAvailable() }
+
+    init {
+        VaultRepository.init(application)
+        session.autoLockSeconds = autoLockSeconds
+        session.start(viewModelScope)
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        themeMode = mode
+        prefs.edit().putString("theme", mode.name).apply()
+    }
+
+    fun setAutoLock(seconds: Int) {
+        autoLockSeconds = seconds.coerceIn(15, 900)
+        session.autoLockSeconds = autoLockSeconds
+        prefs.edit().putInt("autolock_seconds", autoLockSeconds).apply()
+    }
+
+    fun notify(message: String) {
+        lastNotice = message
+    }
+
+    fun clearError() {
+        lastError = null
+    }
+
+    fun unlock(
+        path: String,
+        password: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            VaultRepository.open(path, password).fold(
+                onSuccess = {
+                    session.unlock()
+                    lastError = null
+                    onDone(true)
+                },
+                onFailure = {
+                    lastError = it.message ?: "Не удалось открыть хранилище"
+                    onDone(false)
+                },
+            )
+        }
+    }
+
+    fun createVault(
+        path: String,
+        password: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            VaultRepository.create(path, password).fold(
+                onSuccess = {
+                    session.unlock()
+                    lastError = null
+                    onDone(true)
+                },
+                onFailure = {
+                    lastError = it.message ?: "Не удалось создать хранилище"
+                    onDone(false)
+                },
+            )
+        }
+    }
+
+    fun lock() {
+        if (session.locked.value) return
+        session.lockNow()
+    }
+
+    fun refreshEntries() {
+        viewModelScope.launch { VaultRepository.refresh() }
+    }
+
+    fun createEntry(
+        title: String,
+        username: String,
+        password: String,
+        url: String,
+        notes: String,
+        entryType: String,
+        groupPath: List<String>,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            VaultRepository.createEntry(title, username, password, url, notes, entryType, groupPath).fold(
+                onSuccess = {
+                    notify("Запись создана")
+                    onDone()
+                },
+                onFailure = { lastError = it.message },
+            )
+        }
+    }
+
+    fun updateEntry(
+        entry: FfiEntry,
+        title: String,
+        username: String,
+        password: String,
+        url: String,
+        notes: String,
+        onDone: () -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            VaultRepository.updateEntry(entry.uuid, title, username, password, url, notes, entry.entryType.ifBlank { "login" }).fold(
+                onSuccess = {
+                    notify("Запись обновлена")
+                    onDone()
+                },
+                onFailure = { lastError = it.message },
+            )
+        }
+    }
+
+    fun deleteEntry(uuid: String) {
+        viewModelScope.launch {
+            VaultRepository.deleteEntry(uuid).onFailure { lastError = it.message }
+        }
+    }
+
+    fun setPendingOcrText(text: String) {
+        _pendingOcrText.value = text
+    }
+
+    fun consumePendingOcrText() {
+        _pendingOcrText.value = null
+    }
+
+    fun setPendingMediaUris(uris: List<String>) {
+        _pendingMediaUris.value = uris
+    }
+
+    /** Импорт файла из content:// или file:// в Медиа-сейф: приватный кэш → шифрование → удаление кэша. */
+    fun importMediaUri(
+        uri: Uri,
+        kind: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            session.pause("media_import")
+            try {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val tmp = File(app.cacheDir, "media_import_${UUID.randomUUID()}.tmp")
+                            app.contentResolver.openInputStream(uri)?.use { input ->
+                                tmp.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("Не удалось открыть файл")
+                            val id = UUID.randomUUID().toString()
+                            val meta = VaultRepository.mediaEncryptFile(app, id, kind, tmp.absolutePath).getOrThrow()
+                            tmp.delete()
+                            meta
+                        }
+                    }
+                result.fold(
+                    onSuccess = {
+                        notify("Файл зашифрован в Медиа-сейф (${it.originalSize} байт)")
+                        Unit
+                        refreshMedia()
+                        onDone(true)
+                    },
+                    onFailure = {
+                        lastError = "Импорт в Медиа-сейф: ${it.message}"
+                        onDone(false)
+                    },
+                )
+            } finally {
+                session.resume("media_import")
+            }
+        }
+    }
+
+    fun refreshMedia() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            VaultRepository
+                .mediaList(app)
+                .onSuccess { _mediaItems.value = it }
+                .onFailure { lastError = it.message }
+        }
+    }
+
+    fun deleteMedia(id: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            VaultRepository
+                .mediaRemove(app, id)
+                .onSuccess {
+                    notify("Медиа-блоб удалён")
+                    refreshMedia()
+                }.onFailure { lastError = it.message }
+        }
+    }
+
+    fun consumePendingMediaUris() {
+        val uris = _pendingMediaUris.value
+        if (uris.isEmpty()) return
+        _pendingMediaUris.value = emptyList()
+        val app = getApplication<Application>()
+        for (u in uris) {
+            val uri = Uri.parse(u)
+            val kind = if (app.contentResolver.getType(uri)?.startsWith("video") == true) "video" else "photo"
+            importMediaUri(uri, kind)
+        }
+    }
+
+    fun importExternalMedia(
+        path: String,
+        kind: String,
+    ) {
+        val file = File(path)
+        if (file.exists()) importMediaUri(Uri.fromFile(file), kind)
+    }
+
+    fun openLocalVaultInfo(): FfiVaultInfo? = VaultRepository.lastInfo
+
+    @Suppress("unused")
+    private fun unusedSnackbarRef(s: SnackbarHostState) = s
+}
