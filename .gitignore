@@ -76,3 +76,9 @@ Thumbs.db
 
 # ===== Локальные черновики (не часть репозитория) =====
 *.docx
+
+# Kotlin/Gradle daemon cache
+.kotlin/
+**/.kotlin/
+*.hprof
+

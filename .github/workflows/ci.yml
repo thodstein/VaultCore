@@ -101,12 +101,16 @@ jobs:
         working-directory: core-rust
         run: cargo test --all-features
 
+      - name: Install cargo-audit
+        if: steps.check.outputs.exists == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
       - name: Security audit (cargo-audit)
         if: steps.check.outputs.exists == 'true'
-        uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: core-rust
+        shell: bash
+        run: cargo audit --file core-rust/Cargo.lock
 
   android-check:
     name: Android (cargo-ndk + Gradle lint & unit tests)

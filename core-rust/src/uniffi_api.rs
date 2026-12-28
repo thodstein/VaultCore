@@ -508,9 +508,255 @@ impl VaultCoreEngine {
     }
 }
 
+// ===================== Медиа-сейф для Kotlin (Media3 EncryptedVcmDataSource) =====================
+
+/// Метаданные медиа-блоба `.vcm` для Kotlin.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiMediaMeta {
+    pub id: String,
+    pub kind: String,
+    pub original_size: u64,
+    pub chunk_count: u32,
+    pub file_size: u64,
+    pub created_at: u64,
+}
+
+fn parse_master_key(hex_key: &str) -> Result<[u8; 32], FfiError> {
+    let bytes = hex::decode(hex_key.trim()).map_err(|e| FfiError::Message {
+        message: format!("hex ключа Медиа-сейфа: {e}"),
+    })?;
+    if bytes.len() != 32 {
+        return Err(FfiError::Message {
+            message: "ключ Медиа-сейфа должен быть 32 байта (64 hex-символа)".into(),
+        });
+    }
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&bytes);
+    Ok(key)
+}
+
+fn open_media(
+    root: &str,
+    master_key_hex: &str,
+) -> Result<crate::media_vault::MediaVault, FfiError> {
+    let key = parse_master_key(master_key_hex)?;
+    crate::media_vault::MediaVault::open_real(root, key).map_err(FfiError::from)
+}
+
+fn parse_media_kind(kind: &str) -> crate::media_vault::MediaKind {
+    match kind {
+        "photo" => crate::media_vault::MediaKind::Photo,
+        "video" => crate::media_vault::MediaKind::Video,
+        _ => crate::media_vault::MediaKind::Other,
+    }
+}
+
+/// Список медиа-блобов в реальном каталоге `root/media-vault`.
+#[uniffi::export]
+pub fn media_list(root: String, master_key_hex: String) -> Result<Vec<FfiMediaMeta>, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let mut out = Vec::new();
+    for m in vault.list_media().map_err(FfiError::from)? {
+        let kind = if vault.root().join(format!("{}.photo.vcm", m.id)).exists() {
+            "photo"
+        } else if vault.root().join(format!("{}.video.vcm", m.id)).exists() {
+            "video"
+        } else {
+            "other"
+        };
+        out.push(FfiMediaMeta {
+            id: m.id,
+            kind: kind.to_string(),
+            original_size: m.original_size,
+            chunk_count: m.chunk_count,
+            file_size: m.file_size,
+            created_at: m.created_at,
+        });
+    }
+    Ok(out)
+}
+
+/// Random-Access Seek: расшифровать `len` байт с `offset` (только нужные чанки, без записи на диск).
+#[uniffi::export]
+pub fn media_read_range(
+    root: String,
+    master_key_hex: String,
+    id: String,
+    offset: u64,
+    len: u32,
+) -> Result<Vec<u8>, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let data = vault
+        .read_range(&id, offset, len as usize)
+        .map_err(FfiError::from)?;
+    Ok(data.to_vec())
+}
+
+/// Зашифровать файл в `.vcm` (до 4 ГиБ, потоково, чанки 1 МиБ).
+#[uniffi::export]
+pub fn media_encrypt_file(
+    root: String,
+    master_key_hex: String,
+    id: String,
+    kind: String,
+    source_path: String,
+) -> Result<FfiMediaMeta, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let meta = crate::media_vault::import_file(
+        &vault,
+        &id,
+        parse_media_kind(&kind),
+        std::path::Path::new(&source_path),
+    )
+    .map_err(FfiError::from)?;
+    Ok(FfiMediaMeta {
+        id: meta.id,
+        kind,
+        original_size: meta.original_size,
+        chunk_count: meta.chunk_count,
+        file_size: meta.file_size,
+        created_at: meta.created_at,
+    })
+}
+
+/// Зашифровать буфер в памяти (защищённая камера: кадр сразу в `.vcm`).
+#[uniffi::export]
+pub fn media_encrypt_bytes(
+    root: String,
+    master_key_hex: String,
+    id: String,
+    kind: String,
+    data: Vec<u8>,
+) -> Result<FfiMediaMeta, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let meta = vault
+        .encrypt_bytes(&id, parse_media_kind(&kind), &data)
+        .map_err(FfiError::from)?;
+    Ok(FfiMediaMeta {
+        id: meta.id,
+        kind,
+        original_size: meta.original_size,
+        chunk_count: meta.chunk_count,
+        file_size: meta.file_size,
+        created_at: meta.created_at,
+    })
+}
+
+/// Сохранить зашифрованное превью `.vct` (WebP 320×320).
+#[uniffi::export]
+pub fn media_put_preview(
+    root: String,
+    master_key_hex: String,
+    id: String,
+    webp_bytes: Vec<u8>,
+) -> Result<(), FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    vault.put_preview(&id, &webp_bytes).map_err(FfiError::from)
+}
+
+/// Расшифровать превью `.vct` в RAM.
+#[uniffi::export]
+pub fn media_get_preview(
+    root: String,
+    master_key_hex: String,
+    id: String,
+) -> Result<Vec<u8>, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let data = vault.get_preview(&id).map_err(FfiError::from)?;
+    Ok(data.to_vec())
+}
+
+/// Очистить кэш превью; возвращает число удалённых файлов.
+#[uniffi::export]
+pub fn media_clear_previews(root: String, master_key_hex: String) -> Result<u32, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    vault
+        .clear_previews()
+        .map(|n| n as u32)
+        .map_err(FfiError::from)
+}
+
+/// Статистика Storage Dashboard (JSON).
+#[uniffi::export]
+pub fn media_storage_stats_json(root: String, master_key_hex: String) -> Result<String, FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    let stats = vault.storage_stats().map_err(FfiError::from)?;
+    serde_json::to_string(&stats).map_err(|e| FfiError::Message {
+        message: e.to_string(),
+    })
+}
+
+/// Удалить медиа-блоб.
+#[uniffi::export]
+pub fn media_remove(root: String, master_key_hex: String, id: String) -> Result<(), FfiError> {
+    let vault = open_media(&root, &master_key_hex)?;
+    vault.remove(&id).map_err(FfiError::from)
+}
+
+/// Текущий OTP-код из полей записи (без парсинга URI на стороне Kotlin).
+#[uniffi::export]
+pub fn totp_code(otpauth_uri: String, unix_time: u64) -> Result<String, FfiError> {
+    parse_otpauth(&otpauth_uri)
+        .and_then(|a| a.code_at(unix_time))
+        .map_err(FfiError::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_ffi_functions_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        let key = "aa".repeat(32);
+        let id = uuid::Uuid::new_v4().to_string();
+        let meta = media_encrypt_bytes(
+            root.clone(),
+            key.clone(),
+            id.clone(),
+            "photo".into(),
+            b"hello media ffi".to_vec(),
+        )
+        .unwrap();
+        assert_eq!(meta.original_size, 15);
+        assert_eq!(meta.kind, "photo");
+        let range = media_read_range(root.clone(), key.clone(), id.clone(), 6, 5).unwrap();
+        assert_eq!(range, b"media");
+        let list = media_list(root.clone(), key.clone()).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].kind, "photo");
+        media_put_preview(
+            root.clone(),
+            key.clone(),
+            id.clone(),
+            b"webp-preview".to_vec(),
+        )
+        .unwrap();
+        assert_eq!(
+            media_get_preview(root.clone(), key.clone(), id.clone()).unwrap(),
+            b"webp-preview"
+        );
+        let stats: serde_json::Value =
+            serde_json::from_str(&media_storage_stats_json(root.clone(), key.clone()).unwrap())
+                .unwrap();
+        assert_eq!(stats["photo_files"], 1);
+        assert_eq!(media_clear_previews(root.clone(), key.clone()).unwrap(), 1);
+        media_remove(root.clone(), key.clone(), id.clone()).unwrap();
+        assert!(media_list(root, key).unwrap().is_empty());
+        // Неверный ключ / ключ неверной длины.
+        assert!(media_list(dir.path().to_string_lossy().to_string(), "zz".into()).is_err());
+    }
+
+    #[test]
+    fn totp_free_function() {
+        let code = totp_code(
+            "otpauth://totp/Test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8".into(),
+            59,
+        )
+        .unwrap();
+        assert_eq!(code, "94287082");
+    }
 
     #[test]
     fn engine_create_crud_save_reopen_via_ffi() {

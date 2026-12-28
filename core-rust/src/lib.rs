@@ -23,6 +23,7 @@ pub mod ocr_parser;
 pub mod schema;
 pub mod search;
 pub mod sync_bt_frame;
+pub mod sync_http;
 pub mod sync_peers;
 pub mod totp;
 pub mod uniffi_api;

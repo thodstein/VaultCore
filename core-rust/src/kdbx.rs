@@ -852,6 +852,26 @@ impl Vault {
     }
 }
 
+/// Слить две KDBX-базы, представленные байтами (например, локальную и серверную при 409 Conflict),
+/// и вернуть байты объединённой базы, зашифрованные тем же паролем.
+pub fn merge_kdbx_bytes(
+    local_bytes: &[u8],
+    remote_bytes: &[u8],
+    password: &str,
+    keyfile: Option<&[u8]>,
+) -> CoreResult<Zeroizing<Vec<u8>>> {
+    let key = build_key(password, keyfile)?;
+    let local = Database::open(&mut Cursor::new(local_bytes), key.clone())?;
+    ensure_supported(&local)?;
+    let remote = Database::open(&mut Cursor::new(remote_bytes), key.clone())?;
+    ensure_supported(&remote)?;
+    let mut merged = remote;
+    crate::merge::merge_databases(&mut merged, &local);
+    let mut out = Zeroizing::new(Vec::new());
+    merged.save(&mut *out, key)?;
+    Ok(out)
+}
+
 /// Версия записи из `<History>`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HistoryView {

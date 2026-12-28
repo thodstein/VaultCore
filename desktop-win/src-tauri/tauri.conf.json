@@ -44,7 +44,7 @@
   "plugins": {
     "updater": {
       "active": true,
-      "pubkey": "VAULTCORE_TAURI_UPDATER_PUBKEY_REPLACE_VIA_setup-release-keys.ps1",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVGMkU0Q0RDRTg2REFDNzQKUldSMHJHM28zRXd1Ny93YlhGZUFVbFM2OEZrdVZCU3YzRU9RaXdmZ2ZHR3R2VU5tL0lIb1c2WWsK",
       "endpoints": [
         "https://github.com/thodstein/VaultCore/releases/latest/download/latest.json"
       ],
