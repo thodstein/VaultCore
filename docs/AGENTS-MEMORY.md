@@ -87,3 +87,8 @@
 - [android] Сервер 18443: `ClientIdentity.serverSslContext(trustAll)`, `needClientAuth=true`, pinning по SHA-256 клиентского сертификата из `SSLSession`; `/api/v1/pair` одноразовый токен TTL 120 с; push требует разблокированного engine для merge.
 - [process] Не запускать несколько `edit` к одному файлу в одном параллельном батче — инструменты могут перетереть друг друга (терялись блоки import). Редактировать один файл последовательно.
 - [process] Gradle на этой машине иногда падает DNS на repo.maven.apache.org; помогает `GRADLE_OPTS="-Djava.net.preferIPv4Stack=true"`.
+
+## release v1.1.0 (2026-12-30)
+
+- [release] Тег `v1.1.0` (commit c807c4d) прошёл `release.yml` (run 52588938042): APK 189 399 645 Б, MSI 25 477 120 Б, NSIS 21 127 553 Б, ZIP 28 316 Б, `latest.json` version `1.1.0`; CI 52586880355 на c807c4d success.
+- [ci] Windows Tauri CI с `ocrs/rten/rusqlite/webp` занял ~9m23s (в пределах лимита); release-сборка Windows ~11m10s.

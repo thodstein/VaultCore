@@ -1,6 +1,6 @@
 # VaultCore — статус этапов 0–6 (итоговый отчёт)
 
-Дата: 2026-12-29. Репозиторий: https://github.com/thodstein/VaultCore (публичный).
+Дата: 2026-12-30. Репозиторий: https://github.com/thodstein/VaultCore (публичный).
 
 ## Этап 0 — подготовка, репозиторий, окружение
 
@@ -115,6 +115,8 @@
 | Android: v1.2+                          | Изолированный In-App WebView (JS/DOM storage/файлы отключены); Brute-Force Throttling входа (5 попыток → задержка до 5 мин); пауза автоблокировки 30 с                                                                                                   | `ui/IsolatedWebViewActivity.kt`, `VaultViewModel.kt`, `Panels.kt`                                                                                            |
 | Проверки v1.1                           | `cargo fmt/clippy/test` core (86 unit + 9 integration), desktop (19 тестов), `pnpm typecheck/lint/build`, Android `testDebugUnitTest` (32 теста) + `compileDebugKotlin`, `cargo-ndk` (3 ABI)                                                             | локальные прогоны 2026-12-30                                                                                                                                 |
 
+| Релиз v1.1.0 (тег `v1.1.0`, коммит `c807c4d`) | ✅ | Release run [52588938042](https://github.com/thodstein/VaultCore/actions/runs/52588938042) success: https://github.com/thodstein/VaultCore/releases/tag/v1.1.0 — APK 189 399 645 Б (SHA-256 `f1c48a1b…`), MSI 25 477 120 Б (`153b733a…`), NSIS setup 21 127 553 Б (`b18d9ee7…`) + `.sig`, ZIP 28 316 Б, `SHA256SUMS.txt`, `latest.json` version `1.1.0`; CI run [52586880355](https://github.com/thodstein/VaultCore/actions/runs/52586880355) success |
+
 ## Итоговая сводка
 
 - **Полностью реализовано и проверено локально:** Этап 0; Этап 1 (ядро 81 unit + 9 integration тестов, clippy/fmt, NDK 3 ABI, UniFFI);
@@ -136,7 +138,8 @@
   (v1.2+) не реализованы; (7) из v1.2+ не реализованы NFC/YubiKey HMAC-SHA1, Emergency Kit PDF, перехват SMS/Push OTP,
   SSH/GPG-агент, Share Once, Change-Password Helper, App Association Manager, шаблоны документов РФ и фавиконки; (8) `ocrs` в
   Windows-резерве распознаёт латиницу (модели обучены только на латинице), кириллица — через `Windows.Media.Ocr`/PP-OCRv4.
-- **Финальный релиз:** [v1.0.0](https://github.com/thodstein/VaultCore/releases/tag/v1.0.0) опубликован workflow `release.yml` (run `52362843550`, успешно): подписанные Android APK (universal, 3 ABI), Windows MSI/NSIS + updater `.sig`, MV3-расширение, `SHA256SUMS.txt`, `latest.json` с версией `1.0.0`.
+- **Релиз v1.1.0:** [v1.1.0](https://github.com/thodstein/VaultCore/releases/tag/v1.1.0) опубликован workflow `release.yml` (run `52588938042`, успешно) из коммита `c807c4d`: подписанные Android APK, Windows MSI/NSIS + updater `.sig`, MV3-расширение, `SHA256SUMS.txt`, `latest.json` с версией `1.1.0`; CI run `52586880355` на `c807c4d` success.
+- **Предыдущий релиз:** [v1.0.0](https://github.com/thodstein/VaultCore/releases/tag/v1.0.0) (run `52362843550`) — историческая точка MVP.
 - **Секреты:** в репозитории отсутствуют; ключи подписи созданы `scripts/setup-release-keys.ps1` и загружены в GitHub Secrets (6 шт.),
   `tauri.conf.json` содержит публичный ключ Tauri Updater от этой пары; бэкап ключей — в `%USERPROFILE%\VaultCore_Release_Secrets_BACKUP`
   (вне Git).
