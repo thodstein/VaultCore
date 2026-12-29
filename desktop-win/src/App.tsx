@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { check as checkUpdate } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+import QRCode from "qrcode";
 import { api } from "./api";
 import type {
+  AttachmentInfo,
   AuditReport,
   BtServerInfo,
   EntryPayload,
@@ -12,6 +17,7 @@ import type {
   OcrCandidate,
   PairingInfo,
   PeerRegistryView,
+  ScreenCapture,
   Section,
   StorageStats,
   SyncServerInfo,
@@ -19,6 +25,8 @@ import type {
   TransportDecision,
   VaultInfo,
 } from "./types";
+
+const KDBX_SIZE_WARNING_BYTES = 25 * 1024 * 1024;
 
 const EMPTY_PAYLOAD: EntryPayload = {
   title: "",
@@ -146,6 +154,10 @@ export default function App() {
   const [totp, setTotp] = useState<{ code: string; remaining: number } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastActivity = useRef(Date.now());
+  const searchRef = useRef<HTMLInputElement>(null);
+  const failedUnlockRef = useRef(0);
+  const [unlockLockedUntil, setUnlockLockedUntil] = useState(0);
+  const [lockoutTick, setLockoutTick] = useState(0);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -159,6 +171,23 @@ export default function App() {
 
   useEffect(() => {
     api.quickUnlockAvailable().then(setQuickAvailable).catch(() => setQuickAvailable(false));
+  }, []);
+
+  // Глобальный быстрый поиск Ctrl+Shift+Space (плагин шлёт событие в окно).
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    listen("vaultcore://quick-search", () => {
+      setSection("all");
+      window.setTimeout(() => {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }, 60);
+    })
+      .then((un) => {
+        dispose = un;
+      })
+      .catch(() => undefined);
+    return () => dispose?.();
   }, []);
 
   const lock = useCallback(async () => {
@@ -223,15 +252,35 @@ export default function App() {
 
   const handleOpen = async () => {
     setError(null);
+    const now = Date.now();
+    if (now < unlockLockedUntil) {
+      setError(`Слишком много неверных попыток. Подождите ${Math.ceil((unlockLockedUntil - now) / 1000)} с.`);
+      return;
+    }
     setBusy(true);
     try {
       await afterUnlock(vaultPath, password);
+      failedUnlockRef.current = 0;
+      setUnlockLockedUntil(0);
     } catch (e) {
-      setError(String(e));
+      failedUnlockRef.current += 1;
+      if (failedUnlockRef.current >= 5) {
+        const waitMs = Math.min(300_000, 15_000 * 2 ** Math.min(failedUnlockRef.current - 5, 4));
+        setUnlockLockedUntil(Date.now() + waitMs);
+        setError(`Слишком много неверных попыток. Вход заблокирован на ${Math.round(waitMs / 1000)} с (Brute-Force Throttling).`);
+      } else {
+        setError(String(e));
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (unlockLockedUntil <= Date.now()) return;
+    const t = window.setInterval(() => setLockoutTick((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [unlockLockedUntil, lockoutTick]);
 
   const handleCreate = async () => {
     setError(null);
@@ -435,8 +484,8 @@ export default function App() {
           </label>
           {error && <div className="error">{error}</div>}
           <div className="row gap">
-            <button className="primary" disabled={busy || !password} onClick={() => void handleOpen()}>
-              Открыть
+            <button className="primary" disabled={busy || !password || Date.now() < unlockLockedUntil} onClick={() => void handleOpen()}>
+              {Date.now() < unlockLockedUntil ? `Подождите ${Math.ceil((unlockLockedUntil - Date.now()) / 1000)} с` : "Открыть"}
             </button>
             <button disabled={busy || !password} onClick={() => void handleCreate()}>
               Создать новую базу
@@ -474,10 +523,11 @@ export default function App() {
         </div>
         <div className="search-wrap">
           <input
+            ref={searchRef}
             className="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск: название, логин, домен… (исправляется раскладка RU/EN)"
+            placeholder="Поиск: название, логин, домен… (Ctrl+Shift+Space — из любого окна)"
           />
         </div>
         <div className="row gap">
@@ -488,6 +538,12 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {info && info.size_bytes > KDBX_SIZE_WARNING_BYTES && (
+        <div className="banner warn">
+          База занимает {(info.size_bytes / 1024 / 1024).toFixed(1)} МБ (&gt; 25 МБ): тяжёлые фото и видео храните в Медиа-сейфе, а не во вложениях KDBX.
+        </div>
+      )}
 
       <div className="layout">
         <nav className="sidebar">
@@ -577,6 +633,7 @@ export default function App() {
                 <EntryDetail
                   entry={selected}
                   totp={totp}
+                  notify={notify}
                   onCopy={copyValue}
                   onLargeType={setLargeType}
                   onToggleFavorite={() => void toggleFavorite(selected)}
@@ -662,6 +719,7 @@ export default function App() {
 function EntryDetail(props: {
   entry: EntryView;
   totp: { code: string; remaining: number } | null;
+  notify: (m: string) => void;
   onCopy: (label: string, value: string) => void;
   onLargeType: (v: string) => void;
   onToggleFavorite: () => void;
@@ -670,8 +728,81 @@ function EntryDetail(props: {
 }) {
   const { entry, totp, onCopy, onLargeType } = props;
   const [revealed, setRevealed] = useState(false);
+  const [attachments, setAttachments] = useState<AttachmentInfo[]>([]);
+  const [attachPath, setAttachPath] = useState("");
+  const [attachName, setAttachName] = useState("");
+  const [downloadDir, setDownloadDir] = useState("");
+  const [attachStatus, setAttachStatus] = useState("");
+  const [autoTypeStatus, setAutoTypeStatus] = useState("");
   const standard = new Set(["Title", "UserName", "Password", "URL", "Notes", "otp", "VaultCore.Type", "VaultCore.Pinned"]);
   const extraFields = Object.entries(entry.fields).filter(([k]) => !standard.has(k));
+
+  const reloadAttachments = useCallback(async () => {
+    try {
+      setAttachments(await api.entryAttachments(entry.uuid));
+    } catch (e) {
+      setAttachStatus(`Вложения: ${String(e)}`);
+    }
+  }, [entry.uuid]);
+
+  useEffect(() => {
+    setAttachStatus("");
+    setAttachName("");
+    setAttachPath("");
+    void reloadAttachments();
+  }, [reloadAttachments]);
+
+  const addAttachment = async () => {
+    if (!attachPath.trim()) return;
+    try {
+      const name = attachName.trim() || attachPath.trim().split(/[\\/]/).pop() || "attachment.bin";
+      const info = await api.entryAddAttachment(entry.uuid, name, attachPath.trim());
+      setAttachStatus(`Вложение «${info.name}» добавлено (${info.size} Б)`);
+      setAttachName("");
+      setAttachPath("");
+      await reloadAttachments();
+      props.notify("Вложение сохранено в KDBX");
+    } catch (e) {
+      setAttachStatus(`Ошибка вложения: ${String(e)}`);
+    }
+  };
+
+  const saveAttachment = async (name: string) => {
+    const dir = downloadDir.trim();
+    if (!dir) {
+      setAttachStatus("Укажите папку для сохранения вложения");
+      return;
+    }
+    try {
+      const dest = `${dir.replace(/[\\/]+$/, "")}\\${name}`;
+      const bytes = await api.entryReadAttachment(entry.uuid, name, dest);
+      setAttachStatus(`Сохранено ${bytes} Б → ${dest}`);
+    } catch (e) {
+      setAttachStatus(`Ошибка чтения вложения: ${String(e)}`);
+    }
+  };
+
+  const removeAttachment = async (name: string) => {
+    if (!window.confirm(`Удалить вложение «${name}»?`)) return;
+    try {
+      await api.entryRemoveAttachment(entry.uuid, name);
+      await reloadAttachments();
+      setAttachStatus(`Вложение «${name}» удалено`);
+    } catch (e) {
+      setAttachStatus(`Ошибка удаления: ${String(e)}`);
+    }
+  };
+
+  const runAutoType = async () => {
+    try {
+      setAutoTypeStatus("Окно свёрнуто, ввод через 350 мс…");
+      const title = await api.autoTypeEntry(entry.uuid);
+      setAutoTypeStatus(`Auto-Type выполнен: ${title}`);
+    } catch (e) {
+      setAutoTypeStatus(`Auto-Type: ${String(e)}`);
+    }
+  };
+
   return (
     <div className="detail-inner">
       <div className="detail-head">
@@ -682,6 +813,9 @@ function EntryDetail(props: {
           </div>
         </div>
         <div className="row gap">
+          <button onClick={() => void runAutoType()} title="Свернуть VaultCore и ввести логин/пароль в активное окно (глобально: Ctrl+Shift+A)">
+            Auto-Type
+          </button>
           <button onClick={props.onToggleFavorite}>{entry.favorite ? "★ В избранном" : "☆ В избранное"}</button>
           <button onClick={props.onEdit}>Редактировать</button>
           <button className="danger" onClick={props.onDelete}>
@@ -689,6 +823,7 @@ function EntryDetail(props: {
           </button>
         </div>
       </div>
+      {autoTypeStatus && <div className="hint">{autoTypeStatus}</div>}
 
       {entry.tags.length > 0 && (
         <div className="row wrap gap">
@@ -753,6 +888,34 @@ function EntryDetail(props: {
           <pre className="notes">{entry.notes}</pre>
         </div>
       )}
+      <div className="field-row column">
+        <span className="field-label">Вложения KDBX (до 10 МБ на файл)</span>
+        {attachments.length === 0 && <div className="hint">Вложений нет.</div>}
+        {attachments.map((a) => (
+          <div key={a.name} className="row gap wrap">
+            <span className="pill">
+              {a.name} · {(a.size / 1024).toFixed(1)} КБ
+            </span>
+            <button className="small" onClick={() => void saveAttachment(a.name)}>
+              Сохранить в папку
+            </button>
+            <button className="small danger" onClick={() => void removeAttachment(a.name)}>
+              Удалить
+            </button>
+          </div>
+        ))}
+        <div className="row gap wrap">
+          <input className="grow" value={attachPath} onChange={(e) => setAttachPath(e.target.value)} placeholder="Путь к файлу для вложения (≤ 10 МБ)" />
+          <input value={attachName} onChange={(e) => setAttachName(e.target.value)} placeholder="Имя в KDBX (необязательно)" />
+          <button className="small primary" disabled={!attachPath.trim()} onClick={() => void addAttachment()}>
+            Прикрепить
+          </button>
+        </div>
+        <div className="row gap wrap">
+          <input className="grow" value={downloadDir} onChange={(e) => setDownloadDir(e.target.value)} placeholder="Папка для сохранения вложений (например C:\Temp)" />
+        </div>
+        {attachStatus && <div className="hint">{attachStatus}</div>}
+      </div>
     </div>
   );
 }
@@ -952,9 +1115,44 @@ function GeneratorPanel(props: { onUse: (v: string) => void; onCopy: (v: string)
 function AuditPanel(props: { entries: EntryView[] }) {
   const [report, setReport] = useState<AuditReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hibpBusy, setHibpBusy] = useState(false);
+  const [hibpStatus, setHibpStatus] = useState("");
+  const [hibpHits, setHibpHits] = useState<{ title: string; count: number }[]>([]);
   useEffect(() => {
     api.auditVault().then(setReport).catch((e) => setError(String(e)));
   }, [props.entries]);
+
+  const checkHibp = async () => {
+    const logins = props.entries.filter((e) => (e.entry_type === "" || e.entry_type === "login") && e.password);
+    if (logins.length === 0) {
+      setHibpStatus("Нет логинов с паролями для проверки");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Отправить первые 5 hex-символов SHA-1 для ${logins.length} паролей на api.pwnedpasswords.com (k-anonymity, сами пароли не передаются)?`,
+      )
+    ) {
+      return;
+    }
+    setHibpBusy(true);
+    setHibpStatus("Проверка HIBP (k-anonymity)…");
+    setHibpHits([]);
+    try {
+      const counts = await api.hibpCheckPasswords(logins.map((e) => e.password));
+      const hits = logins
+        .map((e, i) => ({ title: e.title || "(без названия)", count: counts[i] ?? 0 }))
+        .filter((h) => h.count > 0)
+        .sort((a, b) => b.count - a.count);
+      setHibpHits(hits);
+      setHibpStatus(hits.length > 0 ? `Найдено в утечках: ${hits.length} из ${logins.length}` : `Утечек не найдено (${logins.length} паролей)`);
+    } catch (e) {
+      setHibpStatus(`Ошибка HIBP: ${String(e)}`);
+    } finally {
+      setHibpBusy(false);
+    }
+  };
+
   return (
     <div className="panel-inner">
       <h2>Аудит безопасности (локальный zxcvbn)</h2>
@@ -965,9 +1163,24 @@ function AuditPanel(props: { entries: EntryView[] }) {
             <div className="score-value">{report.score}</div>
             <div>
               <strong>Security Score / 100</strong>
-              <div className="hint">Проверено логинов: {report.total_login_entries}. Данные не покидают устройство.</div>
+              <div className="hint">Проверено логинов: {report.total_login_entries}. Локальный аудит не использует сеть.</div>
             </div>
           </div>
+          <div className="row gap wrap">
+            <button disabled={hibpBusy} onClick={() => void checkHibp()}>
+              {hibpBusy ? "Проверка HIBP…" : "Проверить утечки HIBP (k-anonymity, опционально)"}
+            </button>
+            {hibpStatus && <span className="hint">{hibpStatus}</span>}
+          </div>
+          {hibpHits.length > 0 && (
+            <div className="audit-row">
+              {hibpHits.map((h) => (
+                <div key={h.title}>
+                  <strong>{h.title}</strong> — встречается в утечках {h.count.toLocaleString("ru-RU")} раз
+                </div>
+              ))}
+            </div>
+          )}
           <AuditList title="Слабые пароли" items={report.weak.map((f) => ({ ...f, reason: f.reason }))} />
           <AuditList title="Устаревшие (> 1 года)" items={report.old} />
           <h3>Повторно используемые пароли: {report.reused.length}</h3>
@@ -1004,10 +1217,16 @@ function AuditList(props: { title: string; items: { uuid: string; title: string;
 function OcrPanel(props: { onCreated: () => void; notify: (m: string) => void }) {
   const [text, setText] = useState("");
   const [candidates, setCandidates] = useState<OcrCandidate[]>([]);
+  const [qrCodes, setQrCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
+  const [screen, setScreen] = useState<ScreenCapture | null>(null);
+  const [selection, setSelection] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [qrStatus, setQrStatus] = useState("");
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const screenImgRef = useRef<HTMLImageElement>(null);
 
   const runParse = async () => {
     setBusy(true);
@@ -1021,24 +1240,113 @@ function OcrPanel(props: { onCreated: () => void; notify: (m: string) => void })
     }
   };
 
-  const handleImage = async (file: File) => {
+  const runOcrBase64 = async (dataUrl: string) => {
     setImageBusy(true);
     setError(null);
     try {
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      }
-      const res = await api.ocrImage(btoa(binary));
+      const res = await api.ocrImage(dataUrl);
       setText(res.text);
       setCandidates(res.candidates);
+      setQrCodes(res.qrCodes ?? []);
       if (res.candidates.length === 0) props.notify("Текст распознан, но реквизиты не найдены — можно поправить текст вручную");
+      if ((res.qrCodes ?? []).length > 0) props.notify(`QR/штрихкод распознан: ${(res.qrCodes ?? []).length}`);
     } catch (e) {
       setError(String(e));
     } finally {
       setImageBusy(false);
+    }
+  };
+
+  const handleImage = async (file: File) => {
+    setImageBusy(true);
+    setError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.onerror = () => reject(new Error("не удалось прочитать файл"));
+        fr.readAsDataURL(file);
+      });
+      await runOcrBase64(dataUrl);
+    } catch (e) {
+      setError(String(e));
+      setImageBusy(false);
+    }
+  };
+
+  const startScreenCapture = async () => {
+    setError(null);
+    setImageBusy(true);
+    try {
+      const cap = await api.captureScreen();
+      setSelection(null);
+      setScreen(cap);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const cropAndOcr = async () => {
+    if (!screen || !selection || selection.w < 4 || selection.h < 4 || !screenImgRef.current) {
+      setError("Выделите область на скриншоте мышью");
+      return;
+    }
+    const imgEl = screenImgRef.current;
+    const rect = imgEl.getBoundingClientRect();
+    const sx = (selection.x / rect.width) * screen.width;
+    const sy = (selection.y / rect.height) * screen.height;
+    const sw = Math.max(1, (selection.w / rect.width) * screen.width);
+    const sh = Math.max(1, (selection.h / rect.height) * screen.height);
+    const image = new Image();
+    image.src = screen.png_base64;
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("скриншот не загрузился"));
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(sw);
+    canvas.height = Math.round(sh);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      setError("Canvas недоступен");
+      return;
+    }
+    ctx.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/png");
+    setScreen(null);
+    setSelection(null);
+    await runOcrBase64(dataUrl);
+  };
+
+  const createQrEntry = async (value: string) => {
+    const isOtp = value.startsWith("otpauth://") || value.startsWith("steam://");
+    if (!isOtp) {
+      setQrStatus("Этот QR не является otpauth:// — скопируйте значение вручную");
+      return;
+    }
+    try {
+      let title = "2FA";
+      try {
+        const u = new URL(value.replace(/^steam:\/\//, "otpauth://totp/Steam:"));
+        title = decodeURIComponent(u.pathname.replace(/^\//, "").split(":")[0] || "2FA");
+      } catch {
+        /* оставляем title по умолчанию */
+      }
+      await api.createEntry({
+        ...EMPTY_PAYLOAD,
+        title: title || "2FA",
+        otp: value,
+        entry_type: "login",
+        group_path: ["OCR"],
+        tags: ["qr", "2fa"],
+      });
+      setQrStatus(`Создана запись 2FA: ${title}`);
+      props.notify("Запись 2FA создана из QR");
+      props.onCreated();
+    } catch (e) {
+      setQrStatus(`Ошибка: ${String(e)}`);
     }
   };
 
@@ -1087,12 +1395,77 @@ function OcrPanel(props: { onCreated: () => void; notify: (m: string) => void })
         }}
         tabIndex={0}
       >
-        {imageBusy ? "Распознавание…" : "Перетащите изображение, вставьте Ctrl+V или"}
+        {imageBusy ? "Распознавание…" : "Перетащите изображение, вставьте Ctrl+V, выберите файл или"}
         <button className="small" onClick={() => fileRef.current?.click()}>
           выбрать файл
         </button>
+        <button className="small" disabled={imageBusy} onClick={() => void startScreenCapture()}>
+          снять область экрана
+        </button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void handleImage(e.target.files[0])} />
       </div>
+      {screen && (
+        <div className="screen-snipper">
+          <div className="hint">Выделите мышью область экрана для OCR/QR (Windows.Media.Ocr + rqrr, офлайн)</div>
+          <div
+            className="screen-wrap"
+            onMouseDown={(e) => {
+              const img = screenImgRef.current;
+              if (!img) return;
+              const r = img.getBoundingClientRect();
+              const x = Math.max(0, Math.min(r.width, e.clientX - r.left));
+              const y = Math.max(0, Math.min(r.height, e.clientY - r.top));
+              dragStart.current = { x, y };
+              setSelection({ x, y, w: 0, h: 0 });
+            }}
+            onMouseMove={(e) => {
+              const img = screenImgRef.current;
+              if (!img || !dragStart.current) return;
+              const r = img.getBoundingClientRect();
+              const x = Math.max(0, Math.min(r.width, e.clientX - r.left));
+              const y = Math.max(0, Math.min(r.height, e.clientY - r.top));
+              const s = dragStart.current;
+              setSelection({ x: Math.min(s.x, x), y: Math.min(s.y, y), w: Math.abs(x - s.x), h: Math.abs(y - s.y) });
+            }}
+            onMouseUp={() => {
+              dragStart.current = null;
+            }}
+          >
+            <img ref={screenImgRef} src={screen.png_base64} alt="Скриншот экрана" draggable={false} />
+            {selection && selection.w > 0 && selection.h > 0 && (
+              <div
+                className="screen-selection"
+                style={{ left: selection.x, top: selection.y, width: selection.w, height: selection.h }}
+              />
+            )}
+          </div>
+          <div className="row gap">
+            <button className="primary" disabled={imageBusy || !selection} onClick={() => void cropAndOcr()}>
+              Распознать выделенное
+            </button>
+            <button onClick={() => { setScreen(null); setSelection(null); }}>Отмена</button>
+          </div>
+        </div>
+      )}
+      {qrCodes.length > 0 && (
+        <div className="candidate">
+          <strong>QR / штрихкоды</strong>
+          {qrCodes.map((code, i) => (
+            <div key={i} className="row gap wrap">
+              <code style={{ wordBreak: "break-all", flex: 1 }}>{code}</code>
+              <button className="small" onClick={() => { navigator.clipboard?.writeText(code).catch(() => undefined); props.notify("Скопировано"); }}>
+                Копировать
+              </button>
+              {(code.startsWith("otpauth://") || code.startsWith("steam://")) && (
+                <button className="small primary" onClick={() => void createQrEntry(code)}>
+                  Создать запись 2FA
+                </button>
+              )}
+            </div>
+          ))}
+          {qrStatus && <div className="hint">{qrStatus}</div>}
+        </div>
+      )}
       <textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="Или вставьте распознанный текст сюда…" />
       <div className="row gap">
         <button className="primary" disabled={busy || !text.trim()} onClick={() => void runParse()}>
@@ -1183,16 +1556,31 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
   const [keyHex, setKeyHex] = useState("");
   const [opened, setOpened] = useState(false);
   const [items, setItems] = useState<MediaItem[]>([]);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [importPath, setImportPath] = useState("");
-  const [kind, setKind] = useState("video");
+  const [kind, setKind] = useState("photo");
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exportDir, setExportDir] = useState("");
+  const [albumFilter, setAlbumFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
+  const [editingLabels, setEditingLabels] = useState<Record<string, { album: string; tags: string }>>({});
+  const [status, setStatus] = useState("");
 
   const refresh = async () => {
-    setItems(await api.mediaList());
+    const list = await api.mediaList();
+    setItems(list);
     setStats(await api.mediaStats());
+    const entries = await Promise.all(
+      list.map(async (m) => {
+        if (!m.has_preview) return [m.id, ""] as const;
+        const data = await api.mediaPreview(m.id).catch(() => null);
+        return [m.id, data ?? ""] as const;
+      }),
+    );
+    setPreviews(Object.fromEntries(entries.filter(([, v]) => v)));
   };
   const open = async () => {
     setError(null);
@@ -1212,10 +1600,14 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
     setBusy(true);
     props.onPause(true);
     try {
-      await api.mediaImport(importPath.trim(), kind);
+      const item = await api.mediaImport(importPath.trim(), kind);
       setImportPath("");
       await refresh();
-      props.notify("Файл зашифрован в .vcm");
+      props.notify(
+        item.kind === "photo"
+          ? "Фото перекодировано в WebP (EXIF/GPS удалены), превью создано, файл зашифрован в .vcm"
+          : "Файл зашифрован в .vcm",
+      );
     } catch (e) {
       setError(String(e));
     } finally {
@@ -1238,6 +1630,67 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
     setStreamUrl(null);
     props.onPause(false);
   };
+  const saveLabels = async (m: MediaItem) => {
+    const draft = editingLabels[m.id] ?? { album: m.album, tags: m.tags.join(", ") };
+    try {
+      await api.mediaSetLabels(
+        m.id,
+        draft.album,
+        draft.tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+      );
+      setEditingLabels((prev) => {
+        const next = { ...prev };
+        delete next[m.id];
+        return next;
+      });
+      await refresh();
+      props.notify("Альбом и теги сохранены (зашифрованный .vmi)");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const removeItem = async (m: MediaItem) => {
+    if (!window.confirm(`Удалить медиа-блоб ${m.id.slice(0, 8)}… (и его превью/метки)?`)) return;
+    try {
+      await api.mediaRemove(m.id);
+      await refresh();
+      props.notify("Медиа-блоб удалён");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const exportAll = async () => {
+    const ids = filteredItems.map((m) => m.id);
+    if (!exportDir.trim() || ids.length === 0) {
+      setStatus("Укажите папку экспорта и наличие медиа для экспорта");
+      return;
+    }
+    setBusy(true);
+    props.onPause(true);
+    try {
+      const written = await api.mediaExportBulk(ids, exportDir.trim());
+      setStatus(`Экспортировано файлов: ${written.length} → ${exportDir.trim()}`);
+      props.notify(`Массовый экспорт: ${written.length} файлов`);
+    } catch (e) {
+      setStatus(`Ошибка экспорта: ${String(e)}`);
+    } finally {
+      setBusy(false);
+      props.onPause(false);
+    }
+  };
+
+  const albums = useMemo(() => Array.from(new Set(items.map((m) => m.album).filter(Boolean))), [items]);
+  const tags = useMemo(() => Array.from(new Set(items.flatMap((m) => m.tags))), [items]);
+  const filteredItems = useMemo(
+    () =>
+      items.filter(
+        (m) => (!albumFilter || m.album === albumFilter) && (!tagFilter || m.tags.includes(tagFilter)),
+      ),
+    [items, albumFilter, tagFilter],
+  );
 
   if (!opened) {
     return (
@@ -1289,8 +1742,8 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
       <div className="row gap wrap">
         <input className="grow" value={importPath} onChange={(e) => setImportPath(e.target.value)} placeholder="Путь к фото/видео для шифрования в .vcm" />
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="photo">Фото (EXIF→WebP + превью)</option>
           <option value="video">Видео</option>
-          <option value="photo">Фото</option>
           <option value="other">Другое</option>
         </select>
         <button className="primary" disabled={busy || !importPath.trim()} onClick={() => void doImport()}>
@@ -1306,6 +1759,42 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
           Очистить кэш превью
         </button>
       </div>
+      <div className="row gap wrap">
+        <input className="grow" value={exportDir} onChange={(e) => setExportDir(e.target.value)} placeholder="Папка для массового экспорта (например C:\\Temp\\export)" />
+        <button disabled={busy || filteredItems.length === 0} onClick={() => void exportAll()}>
+          Экспортировать все ({filteredItems.length})
+        </button>
+      </div>
+      {status && <div className="hint">{status}</div>}
+      <div className="row gap wrap">
+        <select value={albumFilter} onChange={(e) => setAlbumFilter(e.target.value)}>
+          <option value="">Все альбомы</option>
+          {albums.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+          <option value="">Все теги</option>
+          {tags.map((t) => (
+            <option key={t} value={t}>
+              #{t}
+            </option>
+          ))}
+        </select>
+        {(albumFilter || tagFilter) && (
+          <button
+            className="small"
+            onClick={() => {
+              setAlbumFilter("");
+              setTagFilter("");
+            }}
+          >
+            Сбросить фильтр
+          </button>
+        )}
+      </div>
       {error && <div className="error">{error}</div>}
       {streamUrl && (
         <div className="video-box">
@@ -1320,21 +1809,63 @@ function MediaPanel(props: { notify: (m: string) => void; onPause: (p: boolean) 
         </div>
       )}
       <div className="media-grid">
-        {items.map((m) => (
-          <div key={m.id} className="media-card">
-            <div className="media-thumb">{m.kind === "video" ? "▶" : "▣"}</div>
-            <div className="entry-main">
-              <div className="entry-title">{m.id.slice(0, 8)}…</div>
-              <div className="entry-sub">
-                {(m.original_size / 1024 / 1024).toFixed(2)} МБ · {new Date(m.created_at * 1000).toLocaleDateString()}
+        {filteredItems.map((m) => {
+          const draft = editingLabels[m.id] ?? { album: m.album, tags: m.tags.join(", ") };
+          return (
+            <div key={m.id} className="media-card">
+              <div className="media-thumb">
+                {previews[m.id] ? (
+                  <img src={previews[m.id]} alt="Зашифрованное превью" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 8 }} />
+                ) : m.kind === "video" ? (
+                  "▶"
+                ) : (
+                  "▣"
+                )}
+              </div>
+              <div className="entry-main">
+                <div className="entry-title">{m.album || m.id.slice(0, 8) + "…"}</div>
+                <div className="entry-sub">
+                  {(m.original_size / 1024 / 1024).toFixed(2)} МБ · {new Date(m.created_at * 1000).toLocaleDateString()} · {m.kind}
+                </div>
+                {m.tags.length > 0 && (
+                  <div className="row wrap gap">
+                    {m.tags.map((t) => (
+                      <span key={t} className="pill">
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="row gap wrap">
+                  <input
+                    value={draft.album}
+                    onChange={(e) => setEditingLabels((prev) => ({ ...prev, [m.id]: { ...draft, album: e.target.value } }))}
+                    placeholder="Альбом"
+                    style={{ width: 110 }}
+                  />
+                  <input
+                    value={draft.tags}
+                    onChange={(e) => setEditingLabels((prev) => ({ ...prev, [m.id]: { ...draft, tags: e.target.value } }))}
+                    placeholder="теги через запятую"
+                    style={{ width: 130 }}
+                  />
+                  <button className="small" onClick={() => void saveLabels(m)}>
+                    Сохранить метки
+                  </button>
+                </div>
+              </div>
+              <div className="row gap">
+                <button className="small" onClick={() => void play(m.id)}>
+                  {m.kind === "video" ? "Смотреть" : "Открыть поток"}
+                </button>
+                <button className="small danger" onClick={() => void removeItem(m)}>
+                  Удалить
+                </button>
               </div>
             </div>
-            <button className="small" onClick={() => void play(m.id)}>
-              Смотреть
-            </button>
-          </div>
-        ))}
-        {items.length === 0 && <div className="empty">Медиа-сейф пуст.</div>}
+          );
+        })}
+        {filteredItems.length === 0 && <div className="empty">{items.length === 0 ? "Медиа-сейф пуст." : "Нет медиа по выбранному фильтру."}</div>}
       </div>
     </div>
   );
@@ -1741,6 +2272,82 @@ function SettingsPanel(props: {
   const [decoyPass, setDecoyPass] = useState("");
   const [decoyStatus, setDecoyStatus] = useState("");
   const [isDecoy, setIsDecoy] = useState(false);
+  const [updateObj, setUpdateObj] = useState<Awaited<ReturnType<typeof checkUpdate>>>(null);
+  const [updateStatus, setUpdateStatus] = useState("");
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [shamirSecret, setShamirSecret] = useState("");
+  const [shares, setShares] = useState<string[]>([]);
+  const [shareQr, setShareQr] = useState<string[]>([]);
+  const [combineInput, setCombineInput] = useState("");
+  const [combineResult, setCombineResult] = useState("");
+  const [screenshotPaused, setScreenshotPaused] = useState(false);
+
+  const checkUpdates = async () => {
+    setUpdateBusy(true);
+    setUpdateStatus("Проверка обновлений…");
+    try {
+      const upd = await checkUpdate();
+      setUpdateObj(upd);
+      setUpdateStatus(upd ? `Доступна версия ${upd.version}${upd.body ? `: ${upd.body}` : ""}` : "У вас последняя версия");
+    } catch (e) {
+      setUpdateStatus(`Ошибка проверки: ${String(e)}`);
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+
+  const installUpdate = async () => {
+    if (!updateObj) return;
+    setUpdateBusy(true);
+    try {
+      const backup = await api.backupVaultBeforeUpdate();
+      setUpdateStatus(`Бэкап vault.kdbx: ${backup}. Загрузка обновления…`);
+      await updateObj.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          setUpdateStatus(`Загрузка обновления (${event.data.contentLength ?? "?"} Б)…`);
+        } else if (event.event === "Progress") {
+          setUpdateStatus(`Загружено ${event.data.chunkLength} Б…`);
+        } else if (event.event === "Finished") {
+          setUpdateStatus("Установка и перезапуск…");
+        }
+      });
+      await relaunch();
+    } catch (e) {
+      setUpdateStatus(`Ошибка обновления: ${String(e)}`);
+      setUpdateBusy(false);
+    }
+  };
+
+  const splitShamir = async () => {
+    try {
+      const res = await api.shamirSplit(shamirSecret);
+      setShares(res);
+      setShareQr(await Promise.all(res.map((s) => QRCode.toDataURL(s, { width: 220, margin: 1 }))));
+    } catch (e) {
+      setCombineResult(`Ошибка Шамира: ${String(e)}`);
+    }
+  };
+
+  const combineShamir = async () => {
+    const list = combineInput
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      setCombineResult(await api.shamirCombine(list));
+    } catch (e) {
+      setCombineResult(`Ошибка восстановления: ${String(e)}`);
+    }
+  };
+
+  const pauseForScreenshot = () => {
+    setScreenshotPaused(true);
+    props.setLockPaused(true);
+    window.setTimeout(() => {
+      setScreenshotPaused(false);
+      props.setLockPaused(false);
+    }, 30_000);
+  };
   useEffect(() => {
     void api
       .vaultIsDecoy()
@@ -1824,16 +2431,76 @@ function SettingsPanel(props: {
           <button onClick={props.onEnableQuickUnlock}>Включить Quick Unlock</button>
         )}
       </div>
-      <h3>Анти-захват экрана</h3>
-      <p className="hint">`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` применяется при открытии хранилища. Умный буфер: `ExcludeClipboardContentFromMonitorProcessing` + очистка через {props.clipboardSeconds} с.</p>
+      <h3>Автообновление (Tauri Updater + GitHub Releases latest.json)</h3>
+      <p className="hint">
+        Проверка подписи Ed25519 по публичному ключу из RELEASING_SECRETS.md, SHA-256 и обязательный бэкап `vault.kdbx` перед установкой.
+      </p>
+      <div className="row gap wrap">
+        <button disabled={updateBusy} onClick={() => void checkUpdates()}>
+          {updateBusy ? "Обновление…" : "Проверить обновления"}
+        </button>
+        {updateObj && (
+          <button className="primary" disabled={updateBusy} onClick={() => void installUpdate()}>
+            Скачать и установить {updateObj.version}
+          </button>
+        )}
+      </div>
+      {updateStatus && <div className="hint">{updateStatus}</div>}
+
+      <h3>Схема Шамира 2-из-3 (QR-доли восстановления)</h3>
+      <p className="hint">
+        Секрет делится на 3 доли (порог 2) над GF(256). Любые 2 QR-доли восстанавливают секрет; одна доля бесполезна. Доли не сохраняются на диск.
+      </p>
+      <div className="row gap wrap">
+        <input className="grow" type="password" value={shamirSecret} onChange={(e) => setShamirSecret(e.target.value)} placeholder="Секрет восстановления (например, резервная фраза)" />
+        <button disabled={!shamirSecret} onClick={() => void splitShamir()}>
+          Разделить на 3 доли
+        </button>
+      </div>
+      {shares.length > 0 && (
+        <>
+          <div className="row gap wrap">
+            {shareQr.map((url, i) => (
+              <div key={i} className="peer-card" style={{ textAlign: "center" }}>
+                <img src={url} alt={`Доля ${i + 1}`} width={180} height={180} />
+                <div className="hint">Доля {i + 1}</div>
+                <code style={{ fontSize: 10, wordBreak: "break-all" }}>{shares[i]}</code>
+              </div>
+            ))}
+          </div>
+          <textarea rows={3} value={shares.join("\n")} readOnly />
+        </>
+      )}
+      <textarea rows={2} value={combineInput} onChange={(e) => setCombineInput(e.target.value)} placeholder="Вставьте 2 доли (каждая с новой строки) для восстановления" />
+      <div className="row gap">
+        <button disabled={!combineInput.trim()} onClick={() => void combineShamir()}>
+          Восстановить секрет
+        </button>
+        {combineResult && <code>{combineResult}</code>}
+      </div>
+
+      <h3>Анти-захват экрана и Auto-Type</h3>
+      <p className="hint">
+        `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` применяется при открытии хранилища. Умный буфер: `ExcludeClipboardContentFromMonitorProcessing` + очистка через{" "}
+        {props.clipboardSeconds} с. Глобальные клавиши: `Ctrl+Shift+Space` — быстрый поиск, `Ctrl+Shift+A` — Auto-Type в активное окно.
+      </p>
+      <div className="row gap wrap">
+        <button onClick={pauseForScreenshot}>{screenshotPaused ? "Пауза скриншота активна (30 с)" : "Пауза скриншота 30 с"}</button>
+      </div>
       <h3>О хранилище</h3>
       {props.info && (
-        <div className="hint">
-          Файл: {props.vaultPath} · формат: {props.info.version} · шифр: {props.info.cipher} · KDF: {props.info.kdf} · записей: {props.info.entry_count} · групп:{" "}
-          {props.info.group_count} · томбстонов: {props.info.deleted_count} · размер: {props.info.size_bytes} Б
-        </div>
+        <>
+          <div className="hint">
+            Файл: {props.vaultPath} · формат: {props.info.version} · шифр: {props.info.cipher} · KDF: {props.info.kdf} · записей: {props.info.entry_count} · групп:{" "}
+            {props.info.group_count} · томбстонов: {props.info.deleted_count} · размер: {props.info.size_bytes} Б
+          </div>
+          {props.info.size_bytes > KDBX_SIZE_WARNING_BYTES && (
+            <div className="hint warn-text">
+              Размер базы превышает 25 МБ — перенесите тяжёлые файлы из вложений в Медиа-сейф.
+            </div>
+          )}
+        </>
       )}
-      <p className="hint">Автообновление: Tauri Updater → GitHub Releases `latest.json` (публичный ключ из RELEASING_SECRETS.md), бэкап `vault.kdbx` перед установкой.</p>
     </div>
   );
 }

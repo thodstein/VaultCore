@@ -1,6 +1,9 @@
 package com.thodstein.vaultcore.autofill
 
 import android.app.assist.AssistStructure
+import android.app.slice.Slice
+import android.app.slice.SliceSpec
+import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -8,10 +11,12 @@ import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
+import android.service.autofill.InlinePresentation
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
+import android.view.inputmethod.InlineSuggestionsRequest
 import android.widget.RemoteViews
 import com.thodstein.vaultcore.R
 import com.thodstein.vaultcore.data.VaultRepository
@@ -48,26 +53,77 @@ class VaultAutofillService : AutofillService() {
             callback.onSuccess(null)
             return
         }
+        val inlineRequest: InlineSuggestionsRequest? =
+            if (Build.VERSION.SDK_INT >= 30) {
+                runCatching { request.inlineSuggestionsRequest }.getOrNull()
+            } else {
+                null
+            }
         val response = FillResponse.Builder()
+        var entryIndex = 0
         for (e in entries) {
+            val label = "${e.title} · ${e.username.ifBlank { "(без логина)" }}"
             val presentation =
                 RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
-                    setTextViewText(android.R.id.text1, "${e.title} · ${e.username.ifBlank { "(без логина)" }}")
+                    setTextViewText(android.R.id.text1, label)
                 }
-            val dataset = buildDataset(e, fields, presentation)
+            val inline =
+                if (Build.VERSION.SDK_INT >= 30 && inlineRequest != null) {
+                    buildInlinePresentation(inlineRequest, label, entryIndex)
+                } else {
+                    null
+                }
+            val dataset = buildDataset(e, fields, presentation, inline)
             response.addDataset(dataset)
+            entryIndex++
         }
         callback.onSuccess(response.build())
     }
 
-        private fun buildDataset(
+    @android.annotation.TargetApi(30)
+    private fun buildInlinePresentation(
+        request: InlineSuggestionsRequest,
+        label: String,
+        index: Int,
+    ): InlinePresentation? {
+        val spec = request.inlinePresentationSpecs.firstOrNull() ?: return null
+        return runCatching {
+            val slice =
+                Slice
+                    .Builder(
+                        Uri.parse("content://$packageName.autofill/inline/$index/${Uri.encode(label)}"),
+                        SliceSpec("VaultCoreInline", 1),
+                    ).addText(label, null, listOf(Slice.HINT_TITLE))
+                    .build()
+            InlinePresentation(slice, spec, false)
+        }.getOrNull()
+    }
+
+    private fun setField(
+        builder: Dataset.Builder,
+        id: AutofillId,
+        value: AutofillValue,
+        presentation: RemoteViews,
+        inline: InlinePresentation?,
+    ) {
+        if (Build.VERSION.SDK_INT >= 30 && inline != null) {
+            builder.setValue(id, value, presentation, inline)
+        } else {
+            builder.setValue(id, value)
+        }
+    }
+
+    private fun buildDataset(
         e: FfiEntry,
         fields: ParsedFields,
         presentation: RemoteViews,
+        inline: InlinePresentation? = null,
     ): Dataset {
         val builder = Dataset.Builder(presentation)
-        fields.passwordId?.let { builder.setValue(it, AutofillValue.forText(e.password)) }
-        fields.usernameId?.let { if (e.username.isNotEmpty()) builder.setValue(it, AutofillValue.forText(e.username)) }
+        fields.passwordId?.let { setField(builder, it, AutofillValue.forText(e.password), presentation, inline) }
+        fields.usernameId?.let {
+            if (e.username.isNotEmpty()) setField(builder, it, AutofillValue.forText(e.username), presentation, inline)
+        }
         if (fields.otpId != null && e.otp.isNotBlank()) {
             // TOTP вычисляется в core-rust (UniFFI totpCode) синхронно на стороне автозаполнения.
             val code =
@@ -75,7 +131,7 @@ class VaultAutofillService : AutofillService() {
                     uniffi.core_rust.totpCode(e.otp, (System.currentTimeMillis() / 1000).toULong())
                 }.getOrNull()
             if (!code.isNullOrBlank()) {
-                fields.otpId?.let { builder.setValue(it, AutofillValue.forText(code)) }
+                fields.otpId?.let { setField(builder, it, AutofillValue.forText(code), presentation, inline) }
             }
         }
         return builder.build()

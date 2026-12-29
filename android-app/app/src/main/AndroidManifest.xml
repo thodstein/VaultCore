@@ -29,6 +29,9 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Draw-Over оверлей автозаполнения (эшелон 3) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
@@ -80,6 +83,12 @@
             </intent-filter>
         </activity>
 
+        <!-- In-App Isolated WebView (JS/файлы/DOM storage отключены) -->
+        <activity
+            android:name=".ui.IsolatedWebViewActivity"
+            android:exported="false"
+            android:label="VaultCore WebView" />
+
         <!-- Passkeys Credential Provider: прозрачная Activity для подписи/создания passkey -->
         <activity
             android:name=".PasskeyActivity"
@@ -128,6 +137,20 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Защищённая клавиатура VaultCore (без предиктивного ввода/словаря) -->
+        <service
+            android:name=".input.VaultKeyboardService"
+            android:exported="true"
+            android:label="VaultCore Keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
         </service>
 
         <!-- FileProvider для APK-обновлений и экспорта медиа -->

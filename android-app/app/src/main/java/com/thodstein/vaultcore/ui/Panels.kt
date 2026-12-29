@@ -5,10 +5,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +80,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.thodstein.vaultcore.autofill.CredentialSupport
 import com.thodstein.vaultcore.autofill.VaultAccessibilityService
 import com.thodstein.vaultcore.data.VaultRepository
@@ -85,6 +90,8 @@ import com.thodstein.vaultcore.media.MediaImporter
 import com.thodstein.vaultcore.ocr.OcrAnalyzer
 import com.thodstein.vaultcore.ocr.OcrEngine
 import com.thodstein.vaultcore.security.BiometricUnlock
+import com.thodstein.vaultcore.sync.AndroidSyncServer
+import com.thodstein.vaultcore.sync.BackgroundSync
 import com.thodstein.vaultcore.sync.BtSyncClient
 import com.thodstein.vaultcore.sync.ClientIdentity
 import com.thodstein.vaultcore.sync.Pairing
@@ -97,7 +104,9 @@ import com.thodstein.vaultcore.sync.TrustedPeer
 import com.thodstein.vaultcore.sync.WebDavProfile
 import com.thodstein.vaultcore.ui.theme.ThemeMode
 import com.thodstein.vaultcore.update.Updater
+import com.thodstein.vaultcore.util.Hibp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -117,6 +126,11 @@ fun MediaPanel(
     var statsJson by remember { mutableStateOf("{}") }
     var playerId by remember { mutableStateOf<String?>(null) }
     var previews by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var labels by remember { mutableStateOf<Map<String, uniffi.core_rust.FfiMediaLabels>>(emptyMap()) }
+    var labelTarget by remember { mutableStateOf<FfiMediaMeta?>(null) }
+    var labelAlbum by remember { mutableStateOf("") }
+    var labelTags by remember { mutableStateOf("") }
+    var albumFilter by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val session = vm.session
     var deleteOriginal by remember { mutableStateOf(false) }
@@ -161,10 +175,15 @@ fun MediaPanel(
     }
     LaunchedEffect(items) {
         val map = mutableMapOf<String, ByteArray>()
+        val labelMap = mutableMapOf<String, uniffi.core_rust.FfiMediaLabels>()
         for (m in items.take(24)) {
             VaultRepository.mediaGetPreview(context, m.id).onSuccess { map[m.id] = it }
         }
+        for (m in items) {
+            VaultRepository.mediaGetLabels(context, m.id).onSuccess { labelMap[m.id] = it }
+        }
         previews = map
+        labels = labelMap
         statsJson = VaultRepository.mediaStorageStats(context)
     }
     DisposableEffect(Unit) {
@@ -262,25 +281,88 @@ fun MediaPanel(
             }) { Text("Остановить видео") }
         }
 
-        Text("Галерея (${items.size})", fontWeight = FontWeight.SemiBold)
-        if (items.isEmpty()) {
+        val albumNames =
+            labels.values
+                .map { it.album }
+                .filter { it.isNotBlank() }
+                .distinct()
+        if (albumNames.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AssistChip(
+                    onClick = { albumFilter = "" },
+                    label = { Text(if (albumFilter.isEmpty()) "● Все альбомы" else "○ Все альбомы") },
+                )
+                albumNames.take(4).forEach { a ->
+                    AssistChip(onClick = { albumFilter = a }, label = { Text((if (albumFilter == a) "● " else "○ ") + a) })
+                }
+            }
+        }
+        val visibleItems = if (albumFilter.isEmpty()) items else items.filter { labels[it.id]?.album == albumFilter }
+        Text("Галерея (${visibleItems.size})", fontWeight = FontWeight.SemiBold)
+        if (visibleItems.isEmpty()) {
             Text(
                 "Медиа-сейф пуст. Импортируйте фото или видео — они будут зашифрованы в .vcm.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items.forEach { m ->
+        visibleItems.forEach { m ->
             MediaCard(
                 m = m,
                 preview = previews[m.id],
+                label = labels[m.id],
                 onPlay = {
                     playerId = m.id
                     session.pause("video")
                     vm.notify("Просмотр видео: автоблокировка на паузе")
                 },
+                onEditLabels = {
+                    val l = labels[m.id]
+                    labelTarget = m
+                    labelAlbum = l?.album ?: ""
+                    labelTags = l?.tags?.joinToString(", ") ?: ""
+                },
                 onDelete = { vm.deleteMedia(m.id) },
             )
         }
+    }
+    labelTarget?.let { m ->
+        AlertDialog(
+            onDismissRequest = { labelTarget = null },
+            title = { Text("Альбом и теги") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = labelAlbum,
+                        onValueChange = { labelAlbum = it },
+                        label = { Text("Альбом") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = labelTags,
+                        onValueChange = { labelTags = it },
+                        label = { Text("Теги через запятую") },
+                        singleLine = true,
+                    )
+                    Text("Хранятся в зашифрованном .vmi (XChaCha20-Poly1305).", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val tags = labelTags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    scope.launch {
+                        VaultRepository.mediaSetLabels(context, m.id, labelAlbum, tags).fold(
+                            onSuccess = { saved ->
+                                labels = labels + (m.id to saved)
+                                vm.notify("Метки сохранены")
+                                labelTarget = null
+                            },
+                            onFailure = { vm.notify("Ошибка меток: ${it.message}") },
+                        )
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { labelTarget = null }) { Text("Отмена") } },
+        )
     }
     if (secureCamera) {
         SecureCameraDialog(
@@ -297,7 +379,9 @@ fun MediaPanel(
 private fun MediaCard(
     m: FfiMediaMeta,
     preview: ByteArray?,
+    label: uniffi.core_rust.FfiMediaLabels?,
     onPlay: () -> Unit,
+    onEditLabels: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -318,7 +402,11 @@ private fun MediaCard(
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text(m.id.take(8) + "…", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                Text(
+                    label?.album?.takeIf { it.isNotBlank() } ?: (m.id.take(8) + "…"),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Text(
                     "${if (m.kind == "video") "Видео" else "Фото"} · ${"%.2f".format(
                         m.originalSize.toDouble() / 1024.0 / 1024.0,
@@ -326,9 +414,19 @@ private fun MediaCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (!label?.tags.isNullOrEmpty()) {
+                    Text(
+                        label!!.tags.joinToString(" ") { "#$it" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-            if (m.kind == "video") TextButton(onClick = onPlay) { Text("Смотреть") }
-            TextButton(onClick = onDelete) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            Column {
+                TextButton(onClick = onEditLabels) { Text("Метки") }
+                if (m.kind == "video") TextButton(onClick = onPlay) { Text("Смотреть") }
+                TextButton(onClick = onDelete) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }
@@ -382,9 +480,50 @@ fun SyncPanel(
     var showQrScan by remember { mutableStateOf(false) }
     var davUrl by remember { mutableStateOf("") }
     var davName by remember { mutableStateOf("") }
+    var showBtConfirm by remember { mutableStateOf(false) }
+    var serverInfo by remember { mutableStateOf(AndroidSyncServer.info()) }
+    var serverStatus by remember { mutableStateOf("") }
 
     val clientFp = remember { runCatching { ClientIdentity.loadOrCreate(context).certSha256 }.getOrDefault("—") }
     val btFp = remember { runCatching { BtSyncClient.identityFingerprint(context) }.getOrDefault("—") }
+
+    fun btMediaConfirmNeeded(): Boolean {
+        for (peer in policy.effectivePeers()) {
+            if (!peer.syncMedia) continue
+            val r = policy.selectTransport(peer, null, true, reach)
+            if (r is TransportResult.Chosen && r.transport == com.thodstein.vaultcore.sync.TransportKind.BLUETOOTH) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun runSync(confirmHeavyBt: Boolean) {
+        syncBusy = true
+        outcomes = emptyList()
+        scope.launch {
+            runCatching {
+                SyncEngine.syncAll(
+                    context,
+                    policy,
+                    reach,
+                    "vault.kdbx",
+                    allowHeavyVideoOverBluetooth = confirmHeavyBt,
+                )
+            }.fold(
+                onSuccess = { report ->
+                    outcomes = report.outcomes
+                    policy = policy.copy()
+                    runCatching { file.writeText(policy.toJson()) }
+                    vm.notify(
+                        "Синхронизация: KDBX merged=${report.mergedEntries}, медиа ↓${report.mediaDownloaded} ↑${report.mediaUploaded}",
+                    )
+                },
+                onFailure = { vm.notify("Ошибка синхронизации: ${it.message}") },
+            )
+            syncBusy = false
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (file.exists()) {
@@ -412,21 +551,10 @@ fun SyncPanel(
             Button(
                 enabled = !syncBusy,
                 onClick = {
-                    syncBusy = true
-                    outcomes = emptyList()
-                    scope.launch {
-                        runCatching { SyncEngine.syncAll(context, policy, reach, "vault.kdbx") }.fold(
-                            onSuccess = { report ->
-                                outcomes = report.outcomes
-                                policy = policy.copy()
-                                runCatching { file.writeText(policy.toJson()) }
-                                vm.notify(
-                                    "Синхронизация: KDBX merged=${report.mergedEntries}, медиа ↓${report.mediaDownloaded} ↑${report.mediaUploaded}",
-                                )
-                            },
-                            onFailure = { vm.notify("Ошибка синхронизации: ${it.message}") },
-                        )
-                        syncBusy = false
+                    if (btMediaConfirmNeeded()) {
+                        showBtConfirm = true
+                    } else {
+                        runSync(false)
                     }
                 },
             ) { Text(if (syncBusy) "Синхронизация…" else "Синхронизировать сейчас") }
@@ -492,6 +620,80 @@ fun SyncPanel(
                     showQrScan = false
                 },
             )
+        }
+        if (showBtConfirm) {
+            AlertDialog(
+                onDismissRequest = { showBtConfirm = false },
+                title = { Text("Передача медиа по Bluetooth") },
+                text = {
+                    Text(
+                        "Для выбранного устройства по Bluetooth будет передаваться Медиа-сейф, включая тяжёлые .vcm-видео. " +
+                            "Bluetooth медленнее Wi-Fi — подтвердите передачу или отмените и дождитесь Wi-Fi.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showBtConfirm = false
+                        runSync(true)
+                    }) { Text("Подтвердить передачу") }
+                },
+                dismissButton = { TextButton(onClick = { showBtConfirm = false }) { Text("Отмена") } },
+            )
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Сервер Android (телефон ↔ телефон, mTLS :18443)", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Запускает HTTPS-сервер с вашим ECDSA-сертификатом. Второй телефон сканирует QR и синхронизируется напрямую; " +
+                        "сервер должен оставаться разблокированным (merge KDBX выполняется в памяти).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        runCatching { AndroidSyncServer.start(context) }.fold(
+                            onSuccess = {
+                                serverInfo = it
+                                serverStatus = "Сервер запущен на :${it.port} (${it.lanHosts.joinToString(", ")})"
+                                vm.notify("Сервер синхронизации Android запущен")
+                            },
+                            onFailure = {
+                                serverStatus = "Ошибка запуска сервера: ${it.message}"
+                            },
+                        )
+                    }) { Text("Запустить сервер") }
+                    OutlinedButton(onClick = {
+                        AndroidSyncServer.stop()
+                        serverInfo = null
+                        serverStatus = "Сервер остановлен"
+                    }) { Text("Остановить") }
+                    if (serverInfo != null) {
+                        TextButton(onClick = {
+                            serverInfo = AndroidSyncServer.refreshPairingToken()
+                            serverStatus = "Новый QR-токен (TTL 120 с)"
+                        }) { Text("Обновить QR") }
+                    }
+                }
+                serverInfo?.let { info ->
+                    Text("cert_sha256: ${info.certSha256}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                    Text(
+                        "LAN: ${info.lanHosts.joinToString(", ")}:${info.port} · токен действует ${info.expiresInSec} с",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    val bmp = remember(info.qrJson) { generateQrBitmap(info.qrJson) }
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = "QR сервера Android", modifier = Modifier.size(200.dp))
+                    }
+                    Text(info.qrJson, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                }
+                if (serverStatus.isNotEmpty()) {
+                    Text(
+                        serverStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(onClick = { policy = policy.copy(mode = SyncMode.ALL) }, label = {
@@ -929,7 +1131,7 @@ private fun CameraOcrDialog(
 }
 
 @Composable
-private fun QrScanDialog(
+fun QrScanDialog(
     context: Context,
     onDismiss: () -> Unit,
     onQr: (String) -> Unit,
@@ -1027,6 +1229,32 @@ fun SettingsPanel(
     var updateStatus by remember { mutableStateOf("") }
     var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
     var busyUpdate by remember { mutableStateOf(false) }
+    var bgEnabled by remember { mutableStateOf(BackgroundSync.isEnabled(context)) }
+    var bgStatus by remember { mutableStateOf(BackgroundSync.lastStatus(context)) }
+    var backgroundSyncStatus by remember { mutableStateOf("") }
+    var auditBusy by remember { mutableStateOf(false) }
+    var auditReport by remember { mutableStateOf<JSONObject?>(null) }
+    var auditStatus by remember { mutableStateOf("") }
+    var hibpBusy by remember { mutableStateOf(false) }
+    var hibpStatus by remember { mutableStateOf("") }
+    var hibpHits by remember { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+    var shamirSecret by remember { mutableStateOf("") }
+    var shamirShares by remember { mutableStateOf<List<String>>(emptyList()) }
+    var shamirCombineInput by remember { mutableStateOf("") }
+    var shamirResult by remember { mutableStateOf("") }
+
+    fun makeQrBitmap(text: String): Bitmap? =
+        runCatching {
+            val size = 220
+            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+            val pixels = IntArray(size * size)
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    pixels[y * size + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+                }
+            }
+            Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        }.getOrNull()
     val bluetoothPerms =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             vm.notify(if (result.values.all { it }) "Bluetooth-разрешения выданы" else "Bluetooth-разрешения не выданы")
@@ -1066,6 +1294,18 @@ fun SettingsPanel(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                vm.session.pause("screenshot")
+                vm.notify("Автоблокировка на паузе 30 с (скриншот/демонстрация)")
+                scope.launch {
+                    delay(30_000)
+                    vm.session.resume("screenshot")
+                }
+            },
+        ) { Text("Пауза автоблокировки 30 с (скриншот)") }
 
         Text("Биометрия (BiometricPrompt + AndroidKeyStore CryptoObject)", fontWeight = FontWeight.SemiBold)
         if (!biometricEnrolled) {
@@ -1154,6 +1394,225 @@ fun SettingsPanel(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+
+        Text("Фоновая синхронизация (WorkManager, ключ в AndroidKeyStore)", fontWeight = FontWeight.SemiBold)
+        Text(
+            "При включении мастер-пароль шифруется AES-256-GCM ключом AndroidKeyStore (в SharedPreferences открытого пароля нет). " +
+                "Worker раз в 15 минут при наличии сети синхронизирует KDBX и лёгкие превью; тяжёлые видео по Bluetooth не передаются без подтверждения.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!bgEnabled) {
+            OutlinedTextField(
+                value = masterPassword,
+                onValueChange = { masterPassword = it },
+                label = { Text("Мастер-пароль для фоновой синхронизации") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions =
+                    androidx.compose.foundation.text
+                        .KeyboardOptions(keyboardType = KeyboardType.Password),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (bgEnabled) {
+                OutlinedButton(onClick = {
+                    BackgroundSync.disable(context)
+                    bgEnabled = false
+                    backgroundSyncStatus = ""
+                    vm.notify("Фоновая синхронизация выключена")
+                }) { Text("Выключить фоновую синхронизацию") }
+            } else {
+                Button(
+                    enabled = masterPassword.isNotEmpty() && VaultRepository.vaultPath != null,
+                    onClick = {
+                        val path = VaultRepository.vaultPath
+                        if (path == null) {
+                            vm.notify("Сначала откройте хранилище")
+                        } else {
+                            runCatching { BackgroundSync.enable(context, path, masterPassword) }.fold(
+                                onSuccess = {
+                                    bgEnabled = true
+                                    masterPassword = ""
+                                    backgroundSyncStatus = "Включено: WorkManager каждые 15 мин"
+                                    vm.notify("Фоновая синхронизация включена (ключ в AndroidKeyStore)")
+                                },
+                                onFailure = { vm.notify("Ошибка: ${it.message}") },
+                            )
+                        }
+                    },
+                ) { Text("Включить фоновую синхронизацию") }
+            }
+            OutlinedButton(onClick = {
+                bgStatus = BackgroundSync.lastStatus(context)
+            }) { Text("Обновить статус") }
+        }
+        if (backgroundSyncStatus.isNotEmpty()) {
+            Text(backgroundSyncStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        if (bgStatus.isNotEmpty()) {
+            Text(bgStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Text("Аудит безопасности (zxcvbn, дубли, устаревшие) и HIBP", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !auditBusy,
+                onClick = {
+                    auditBusy = true
+                    auditStatus = "Анализ…"
+                    scope.launch {
+                        runCatching { JSONObject(VaultRepository.auditJson()) }.fold(
+                            onSuccess = {
+                                auditReport = it
+                                auditStatus =
+                                    "Security Score: ${it.optInt("score", 0)}/100 · слабых: ${it.optJSONArray("weak")?.length() ?: 0} · " +
+                                    "повторов: ${it
+                                        .optJSONArray(
+                                            "reused",
+                                        )?.length() ?: 0} · устаревших: ${it.optJSONArray("old")?.length() ?: 0}"
+                            },
+                            onFailure = { auditStatus = "Ошибка аудита: ${it.message}" },
+                        )
+                        auditBusy = false
+                    }
+                },
+            ) { Text(if (auditBusy) "Аудит…" else "Запустить аудит") }
+            OutlinedButton(
+                enabled = !hibpBusy,
+                onClick = {
+                    val logins =
+                        VaultRepository.entries.value.filter {
+                            (it.entryType.isEmpty() || it.entryType == "login") && it.password.isNotBlank()
+                        }
+                    if (logins.isEmpty()) {
+                        hibpStatus = "Нет логинов с паролями"
+                    } else {
+                        hibpBusy = true
+                        hibpStatus = "Проверка HIBP (k-anonymity, только 5 hex SHA-1)…"
+                        scope.launch {
+                            val hits = ArrayList<Pair<String, Long>>()
+                            var errors = 0
+                            withContext(Dispatchers.IO) {
+                                for (e in logins) {
+                                    runCatching { Hibp.checkPassword(e.password) }.fold(
+                                        onSuccess = { n -> if (n > 0) hits.add((e.title.ifBlank { "(без названия)" }) to n) },
+                                        onFailure = { errors++ },
+                                    )
+                                }
+                            }
+                            hibpHits = hits.sortedByDescending { it.second }
+                            hibpStatus =
+                                if (errors == logins.size) {
+                                    "HIBP недоступен (нет сети или ошибка)"
+                                } else {
+                                    "Найдено в утечках: ${hits.size} из ${logins.size}${if (errors > 0) ", ошибок: $errors" else ""}"
+                                }
+                            hibpBusy = false
+                        }
+                    }
+                },
+            ) { Text(if (hibpBusy) "HIBP…" else "Проверить HIBP (k-anonymity)") }
+        }
+        if (auditStatus.isNotEmpty()) {
+            Text(auditStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        auditReport?.let { rep ->
+            val weak = rep.optJSONArray("weak")
+            val old = rep.optJSONArray("old")
+            val reused = rep.optJSONArray("reused")
+            if (weak != null) {
+                for (i in 0 until weak.length()) {
+                    val o = weak.getJSONObject(i)
+                    Text(
+                        "⚠ ${o.optString("title")}: ${o.optString("reason")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            if (reused != null) {
+                for (i in 0 until reused.length()) {
+                    val o = reused.getJSONObject(i)
+                    Text("Повтор ×${o.optInt("count")}: ${o.optString("entries")}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (old != null) {
+                for (i in 0 until old.length()) {
+                    val o = old.getJSONObject(i)
+                    Text("Старый пароль: ${o.optString("title")}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        if (hibpStatus.isNotEmpty()) {
+            Text(hibpStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        hibpHits.forEach { (title, count) ->
+            Text("HIBP: $title — $count утечек", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+
+        Text("Схема Шамира 2-из-3 (QR-доли восстановления)", fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = shamirSecret,
+            onValueChange = { shamirSecret = it },
+            label = { Text("Секрет восстановления") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = shamirSecret.isNotEmpty(),
+                onClick = {
+                    VaultRepository.shamirSplit(shamirSecret).fold(
+                        onSuccess = {
+                            shamirShares = it
+                            shamirResult = ""
+                        },
+                        onFailure = { shamirResult = "Ошибка: ${it.message}" },
+                    )
+                },
+            ) { Text("Разделить на 3 доли") }
+            if (shamirShares.isNotEmpty()) {
+                TextButton(onClick = {
+                    shamirSecret = ""
+                    shamirShares = emptyList()
+                }) { Text("Очистить доли") }
+            }
+        }
+        if (shamirShares.isNotEmpty()) {
+            shamirShares.forEachIndexed { idx, share ->
+                val bmp = remember(share) { makeQrBitmap(share) }
+                Text("Доля ${idx + 1}", style = MaterialTheme.typography.labelSmall)
+                if (bmp !=
+                    null
+                ) {
+                    Image(bitmap = bmp.asImageBitmap(), contentDescription = "QR доля ${idx + 1}", modifier = Modifier.size(180.dp))
+                }
+                Text(share, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            }
+        }
+        OutlinedTextField(
+            value = shamirCombineInput,
+            onValueChange = { shamirCombineInput = it },
+            label = { Text("Вставьте 2 доли (каждая с новой строки)") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = shamirCombineInput.isNotBlank(),
+                onClick = {
+                    val parts = shamirCombineInput.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                    VaultRepository.shamirCombine(parts).fold(
+                        onSuccess = { shamirResult = it },
+                        onFailure = { shamirResult = "Ошибка: ${it.message}" },
+                    )
+                },
+            ) { Text("Восстановить секрет") }
+        }
+        if (shamirResult.isNotEmpty()) {
+            Text(shamirResult, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         }
 
         Text("Duress Password (ложная база + изолированный медиа-сейф)", fontWeight = FontWeight.SemiBold)
@@ -1264,6 +1723,13 @@ private fun OnboardingChecklist(
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
     val credentialApi = CredentialSupport.isAvailable()
+    val imeEnabled =
+        Settings.Secure
+            .getString(context.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
+            ?.contains("com.thodstein.vaultcore") == true ||
+            Settings.Secure
+                .getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.contains("com.thodstein.vaultcore") == true
 
     fun openSettings(
         intent: Intent,
@@ -1302,6 +1768,18 @@ private fun OnboardingChecklist(
         OnboardingRow("6. Bluetooth-разрешения (RFCOMM-синхронизация)", btEnabled, "Запросить BLUETOOTH_CONNECT/SCAN") {
             onRequestBluetooth()
         }
+        OnboardingRow("8. Защищённая клавиатура VaultCore (без предиктива)", imeEnabled, "Открыть настройки клавиатур") {
+            openSettings(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        OutlinedButton(
+            onClick = {
+                runCatching {
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showInputMethodPicker()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Выбрать клавиатуру VaultCore (системный переключатель)") }
         Text(
             if (credentialApi) {
                 "7. Credential Manager API: доступен (Android 14+) — Passkeys KPEX_PASSKEY_* активны"
@@ -1346,3 +1824,16 @@ private fun OnboardingRow(
         }
     }
 }
+
+private fun generateQrBitmap(text: String): Bitmap? =
+    runCatching {
+        val size = 480
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+        val pixels = IntArray(size * size)
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                pixels[y * size + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+            }
+        }
+        Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    }.getOrNull()

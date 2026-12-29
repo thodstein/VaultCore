@@ -84,6 +84,26 @@ export interface MediaItem {
   original_size: number;
   file_size: number;
   created_at: number;
+  album: string;
+  tags: string[];
+  has_preview: boolean;
+}
+
+export interface MediaLabels {
+  id: string;
+  album: string;
+  tags: string[];
+}
+
+export interface AttachmentInfo {
+  name: string;
+  size: number;
+}
+
+export interface ScreenCapture {
+  width: number;
+  height: number;
+  png_base64: string;
 }
 
 export interface StorageStats {

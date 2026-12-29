@@ -271,6 +271,54 @@ pub fn parse_keepass_xml(content: &str) -> Result<Vec<ImportedRecord>, String> {
     }
     Ok(records)
 }
+/// Проверить, является ли путь профилем Firefox / файлом его хранилища.
+fn is_firefox_profile_path(path: &Path) -> bool {
+    if path.is_dir() {
+        return path.join("key4.db").is_file() || path.join("logins.json").is_file();
+    }
+    matches!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("logins.json") | Some("key4.db") | Some("logins.db")
+    ) && path
+        .parent()
+        .map(|d| d.join("key4.db").is_file())
+        .unwrap_or(false)
+}
+
+/// Расшифровать профиль Firefox через встроенный NSS (key4.db + logins.json/logins.db).
+fn import_firefox_profile(path: &Path) -> Result<(Vec<ImportedRecord>, Vec<String>), String> {
+    let dir = if path.is_dir() {
+        path
+    } else {
+        path.parent().unwrap_or(Path::new("."))
+    };
+    let (logins, errs) = crate::firefox_nss::read_firefox_logins(dir, "");
+    let mut recs = Vec::new();
+    let mut errors = errs;
+    for l in logins {
+        if let Some(e) = l.error {
+            errors.push(format!("{}: {e}", l.url));
+            continue;
+        }
+        if l.url.is_empty() || (l.username.is_empty() && l.password.is_empty()) {
+            continue;
+        }
+        let title = registrable_domain(&l.url).unwrap_or_else(|| l.url.clone());
+        recs.push(ImportedRecord {
+            title,
+            username: l.username,
+            password: l.password,
+            url: l.url,
+            notes: "Firefox NSS: расшифровано через key4.db".into(),
+            otp: String::new(),
+        });
+    }
+    if recs.is_empty() && !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    Ok((recs, errors))
+}
+
 /// Firefox `logins.json` без шифрованных секретов: открытые поля hostname/time; NSS-секреты
 /// требуют key4.db и не извлекаются встроенным импортом (только внешний модуль/ручной экспорт).
 pub fn parse_firefox_logins_json(content: &str) -> Result<Vec<ImportedRecord>, String> {
@@ -307,6 +355,71 @@ pub fn import_files(vault: &mut Vault, paths: &[String], group_path: &[String]) 
     }
     for p in paths {
         let path = Path::new(p);
+        if is_firefox_profile_path(path) {
+            match import_firefox_profile(path) {
+                Ok((records, errs)) => {
+                    summary
+                        .errors
+                        .extend(errs.into_iter().map(|e| format!("{p}: {e}")));
+                    for r in records {
+                        summary.total_parsed += 1;
+                        let dom =
+                            registrable_domain(&r.url).unwrap_or_else(|| r.url.to_lowercase());
+                        if !seen.insert((dom, r.username.to_lowercase())) {
+                            summary.skipped_duplicates += 1;
+                            continue;
+                        }
+                        let mut fields = BTreeMap::new();
+                        fields.insert(F_TITLE.to_string(), r.title);
+                        if !r.username.is_empty() {
+                            fields.insert(F_USERNAME.to_string(), r.username);
+                        }
+                        if !r.password.is_empty() {
+                            fields.insert(F_PASSWORD.to_string(), r.password);
+                        }
+                        if !r.url.is_empty() {
+                            fields.insert(F_URL.to_string(), r.url);
+                        }
+                        if !r.notes.is_empty() {
+                            fields.insert(F_NOTES.to_string(), r.notes);
+                        }
+                        let input = EntryInput {
+                            fields,
+                            tags: vec!["imported".into(), "firefox".into()],
+                            group_path: group_path.to_vec(),
+                            group_uuid: None,
+                            uuid: None,
+                            entry_type: Some("login".into()),
+                            favorite: false,
+                        };
+                        match vault.create_entry(&input) {
+                            Ok(_) => summary.imported += 1,
+                            Err(e) => summary.errors.push(format!("{p}: {e}")),
+                        }
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    // Профиль без key4.db или fallback на сырой JSON — продолжаем обычным путём.
+                    if !path.is_dir()
+                        && path.file_name().and_then(|n| n.to_str()) == Some("logins.json")
+                    {
+                        let lower = e.to_lowercase();
+                        if !lower.contains("key4.db") {
+                            summary.errors.push(format!("{p}: {e}"));
+                        }
+                    } else {
+                        summary.errors.push(format!("{p}: {e}"));
+                        continue;
+                    }
+                }
+            }
+        } else if path.is_dir() {
+            summary.errors.push(format!(
+                "{p}: папка не похожа на профиль Firefox (нет key4.db/logins.json)"
+            ));
+            continue;
+        }
         let content = match std::fs::read_to_string(path) {
             Ok(c) => c,
             Err(e) => {

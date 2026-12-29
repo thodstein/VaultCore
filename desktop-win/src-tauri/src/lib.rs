@@ -2,6 +2,7 @@
 //! Прямое подключение `core-rust` (KDBX 4.1, merge, OCR-парсер, Медиа-сейф `.vcm`, sync-протокол).
 
 mod bt_rfcomm;
+mod firefox_nss;
 mod importer;
 mod loopback;
 mod p2p_iroh;
@@ -11,6 +12,7 @@ mod webdav;
 
 use base64::Engine;
 use core_rust::audit::audit_vault as core_audit_vault;
+use core_rust::domain::registrable_domain;
 use core_rust::generator::{
     generate_passphrase as core_generate_passphrase, generate_password as core_generate_password,
     passphrase_entropy_bits as core_passphrase_entropy_bits,
@@ -18,9 +20,11 @@ use core_rust::generator::{
     PasswordOptions,
 };
 use core_rust::kdbx::{
-    decoy_path_for, EntryInput, EntryView, GroupView, HistoryView, Vault, VaultInfo,
+    decoy_path_for, AttachmentInfo, EntryInput, EntryView, GroupView, HistoryView, Vault, VaultInfo,
 };
-use core_rust::media_vault::{import_file, MediaKind, MediaVault, StorageStats, VcmMeta};
+use core_rust::media_vault::{
+    import_file, MediaKind, MediaLabels, MediaVault, StorageStats, VcmMeta,
+};
 use core_rust::ocr_parser::{parse_ocr_text, OcrCandidate};
 use core_rust::schema::*;
 use core_rust::sync_backup::{self, FileWatcher};
@@ -30,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 use zeroize::Zeroizing;
 
 struct VaultState {
@@ -174,6 +179,7 @@ struct TotpResponse {
 struct OcrImageResponse {
     text: String,
     candidates: Vec<OcrCandidate>,
+    qr_codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -184,6 +190,17 @@ struct MediaItem {
     original_size: u64,
     file_size: u64,
     created_at: u64,
+    album: String,
+    tags: Vec<String>,
+    has_preview: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScreenCaptureResponse {
+    width: u32,
+    height: u32,
+    png_base64: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -472,7 +489,142 @@ fn ocr_image(base64_image: String) -> CmdResult<OcrImageResponse> {
         .map_err(|e| format!("base64: {e}"))?;
     let text = security::ocr_image_bytes(&data)?;
     let candidates = parse_ocr_text(&text).candidates;
-    Ok(OcrImageResponse { text, candidates })
+    let qr_codes = security::decode_qr_bytes(&data);
+    Ok(OcrImageResponse {
+        text,
+        candidates,
+        qr_codes,
+    })
+}
+
+#[tauri::command]
+fn decode_qr_image(base64_image: String) -> CmdResult<Vec<String>> {
+    let raw = base64_image
+        .split_once(',')
+        .map(|(_, b)| b)
+        .unwrap_or(base64_image.as_str());
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(raw.trim())
+        .map_err(|e| format!("base64: {e}"))?;
+    Ok(security::decode_qr_bytes(&data))
+}
+
+#[tauri::command]
+fn capture_screen() -> CmdResult<ScreenCaptureResponse> {
+    let (width, height, png) = security::capture_screen_png()?;
+    Ok(ScreenCaptureResponse {
+        width,
+        height,
+        png_base64: format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ),
+    })
+}
+
+#[tauri::command]
+fn shamir_split(secret: String) -> CmdResult<Vec<String>> {
+    core_rust::shamir::split_text_2_of_3(&secret).map_err(err)
+}
+
+#[tauri::command]
+fn shamir_combine(shares: Vec<String>) -> CmdResult<String> {
+    core_rust::shamir::combine_text(&shares).map_err(err)
+}
+
+#[tauri::command]
+fn hibp_check_passwords(passwords: Vec<String>) -> CmdResult<Vec<u64>> {
+    let mut cache: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut out = Vec::with_capacity(passwords.len());
+    for pw in passwords {
+        if pw.is_empty() {
+            out.push(0);
+            continue;
+        }
+        let (prefix, suffix) = core_rust::audit::hibp_k_anonymity_prefix(&pw);
+        let body = if let Some(b) = cache.get(&prefix) {
+            b.clone()
+        } else {
+            let url = format!("https://api.pwnedpasswords.com/range/{prefix}");
+            let resp = ureq::get(&url)
+                .set("User-Agent", "VaultCore")
+                .set("Add-Padding", "true")
+                .call()
+                .map_err(|e| format!("HIBP: {e}"))?;
+            let body = resp.into_string().map_err(|e| format!("HIBP: {e}"))?;
+            cache.insert(prefix.clone(), body.clone());
+            body
+        };
+        out.push(core_rust::audit::hibp_parse_range(&body, &suffix));
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn backup_vault_before_update(state: tauri::State<'_, AppState>) -> CmdResult<String> {
+    let path = with_vault(&state, |vs| Ok(vs.path.clone()))?;
+    let dir = app_data_dir().join("backups");
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let dest = dir.join(format!("vault_{stamp}.kdbx"));
+    std::fs::copy(&path, &dest).map_err(err)?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+// ===================== Вложения KDBX =====================
+
+#[tauri::command]
+fn entry_attachments(
+    state: tauri::State<'_, AppState>,
+    uuid: String,
+) -> CmdResult<Vec<AttachmentInfo>> {
+    with_vault(&state, |vs| vs.vault.list_attachments(&uuid).map_err(err))
+}
+
+#[tauri::command]
+fn entry_add_attachment(
+    state: tauri::State<'_, AppState>,
+    uuid: String,
+    name: String,
+    source_path: String,
+) -> CmdResult<AttachmentInfo> {
+    let data = std::fs::read(&source_path).map_err(err)?;
+    let size = data.len() as u64;
+    with_vault(&state, |vs| {
+        vs.vault.add_attachment(&uuid, &name, &data).map_err(err)?;
+        vs.vault.save_atomic().map_err(err)?;
+        Ok(AttachmentInfo {
+            name: name.clone(),
+            size,
+        })
+    })
+}
+
+#[tauri::command]
+fn entry_read_attachment(
+    state: tauri::State<'_, AppState>,
+    uuid: String,
+    name: String,
+    dest_path: String,
+) -> CmdResult<usize> {
+    with_vault(&state, |vs| {
+        let data = vs.vault.get_attachment(&uuid, &name).map_err(err)?;
+        std::fs::write(&dest_path, &data).map_err(err)?;
+        Ok(data.len())
+    })
+}
+
+#[tauri::command]
+fn entry_remove_attachment(
+    state: tauri::State<'_, AppState>,
+    uuid: String,
+    name: String,
+) -> CmdResult<()> {
+    with_vault(&state, |vs| {
+        vs.vault.remove_attachment(&uuid, &name).map_err(err)?;
+        vs.vault.save_atomic().map_err(err)?;
+        Ok(())
+    })
 }
 
 // ===================== Быстрая разблокировка =====================
@@ -489,7 +641,16 @@ fn quick_unlock_available() -> bool {
 }
 
 #[tauri::command]
-fn quick_unlock(state: tauri::State<'_, AppState>, path: String) -> CmdResult<VaultInfo> {
+fn quick_unlock(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> CmdResult<VaultInfo> {
+    if let Ok(hwnd) = window.hwnd() {
+        security::bring_to_foreground(hwnd.0 as isize);
+    }
+    let _ = window.set_focus();
+    std::thread::sleep(std::time::Duration::from_millis(90));
     security::hello_gate()?;
     let password = security::load_quick_unlock(&path)?;
     let requested = PathBuf::from(&path);
@@ -572,6 +733,52 @@ fn media_open(state: tauri::State<'_, AppState>, vault_key_hex: String) -> CmdRe
     Ok(())
 }
 
+fn encode_webp(img: &image::DynamicImage, quality: f32) -> CmdResult<Vec<u8>> {
+    let rgba = img.to_rgba8();
+    let encoder = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height());
+    Ok(encoder.encode(quality).to_vec())
+}
+
+/// Декодировать фото, применить EXIF-ориентацию и перекодировать в WebP без метаданных
+/// (EXIF/GPS удаляются), плюс превью 320×320 WebP. Возвращает (полный WebP, превью WebP).
+fn process_photo_file(path: &str) -> CmdResult<(Vec<u8>, Vec<u8>)> {
+    use image::ImageDecoder as _;
+    let data = std::fs::read(path).map_err(err)?;
+    let reader = image::ImageReader::new(std::io::Cursor::new(&data))
+        .with_guessed_format()
+        .map_err(|e| format!("формат фото: {e}"))?;
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| format!("декодер фото: {e}"))?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("декодирование фото: {e}"))?;
+    img.apply_orientation(orientation);
+    if img.width() > 8192 || img.height() > 8192 {
+        img = img.thumbnail(8192, 8192);
+    }
+    let full = encode_webp(&img, 82.0)?;
+    let thumb = img.thumbnail(320, 320);
+    let preview = encode_webp(&thumb, 75.0)?;
+    Ok((full, preview))
+}
+
+fn media_item_of(mv: &MediaVault, meta: &VcmMeta) -> MediaItem {
+    let labels = mv.get_labels(&meta.id).unwrap_or_default();
+    MediaItem {
+        id: meta.id.clone(),
+        kind: media_kind_of(mv, &meta.id).to_string(),
+        original_size: meta.original_size,
+        file_size: meta.file_size,
+        created_at: meta.created_at,
+        album: labels.album,
+        tags: labels.tags,
+        has_preview: mv.root().join(format!("{}.vct", meta.id)).exists(),
+    }
+}
+
 #[tauri::command]
 fn media_import(
     state: tauri::State<'_, AppState>,
@@ -593,14 +800,17 @@ fn media_import(
         "video" => MediaKind::Video,
         _ => MediaKind::Other,
     };
-    let meta = import_file(&mv, &id, kind_enum, std::path::Path::new(&path)).map_err(err)?;
-    Ok(MediaItem {
-        id: meta.id,
-        kind,
-        original_size: meta.original_size,
-        file_size: meta.file_size,
-        created_at: meta.created_at,
-    })
+    let meta = if kind_enum == MediaKind::Photo {
+        let (full_webp, preview_webp) = process_photo_file(&path)?;
+        let meta = mv
+            .encrypt_bytes(&id, MediaKind::Photo, &full_webp)
+            .map_err(err)?;
+        mv.put_preview(&id, &preview_webp).map_err(err)?;
+        meta
+    } else {
+        import_file(&mv, &id, kind_enum, std::path::Path::new(&path)).map_err(err)?
+    };
+    Ok(media_item_of(&mv, &meta))
 }
 
 #[tauri::command]
@@ -615,16 +825,80 @@ fn media_list(state: tauri::State<'_, AppState>) -> CmdResult<Vec<MediaItem>> {
             .ok_or_else(|| "Медиа-сейф не открыт".to_string())?
     };
     let metas: Vec<VcmMeta> = mv.list_media().map_err(err)?;
-    Ok(metas
-        .into_iter()
-        .map(|m| MediaItem {
-            kind: media_kind_of(&mv, &m.id).to_string(),
-            id: m.id,
-            original_size: m.original_size,
-            file_size: m.file_size,
-            created_at: m.created_at,
-        })
-        .collect())
+    Ok(metas.iter().map(|m| media_item_of(&mv, m)).collect())
+}
+
+#[tauri::command]
+fn media_preview(state: tauri::State<'_, AppState>, id: String) -> CmdResult<Option<String>> {
+    let mv = {
+        let guard = state
+            .media
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        guard
+            .clone()
+            .ok_or_else(|| "Медиа-сейф не открыт".to_string())?
+    };
+    match mv.get_preview(&id) {
+        Ok(bytes) => Ok(Some(format!(
+            "data:image/webp;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes.as_slice())
+        ))),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn media_set_labels(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    album: String,
+    tags: Vec<String>,
+) -> CmdResult<MediaLabels> {
+    let mv = {
+        let guard = state
+            .media
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        guard
+            .clone()
+            .ok_or_else(|| "Медиа-сейф не открыт".to_string())?
+    };
+    mv.set_labels(&id, &album, &tags).map_err(err)
+}
+
+#[tauri::command]
+fn media_export_bulk(
+    state: tauri::State<'_, AppState>,
+    ids: Vec<String>,
+    dest_dir: String,
+) -> CmdResult<Vec<String>> {
+    let mv = {
+        let guard = state
+            .media
+            .lock()
+            .map_err(|_| "блокировка состояния".to_string())?;
+        guard
+            .clone()
+            .ok_or_else(|| "Медиа-сейф не открыт".to_string())?
+    };
+    let dir = PathBuf::from(&dest_dir);
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let mut written = Vec::new();
+    for id in ids {
+        let meta = mv.meta(&id).map_err(err)?;
+        let ext = match media_kind_of(&mv, &id) {
+            "photo" => "webp",
+            "video" => "mp4",
+            _ => "bin",
+        };
+        let dest = dir.join(format!("{id}.{ext}"));
+        let mut out = std::fs::File::create(&dest).map_err(err)?;
+        mv.decrypt_to_writer(&id, 0, meta.original_size as usize, &mut out)
+            .map_err(err)?;
+        written.push(dest.to_string_lossy().to_string());
+    }
+    Ok(written)
 }
 
 #[tauri::command]
@@ -1375,10 +1649,106 @@ fn iroh_sync_vault(
     Err("iroh: не удалось разрешить конфликт за 4 попытки".into())
 }
 
+// ===================== Auto-Type и глобальные горячие клавиши =====================
+
+fn pick_entry_for_title(vault: &Vault, title: &str) -> Option<EntryView> {
+    let lower = title.to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u32, EntryView)> = None;
+    for e in vault.list_entries() {
+        if e.password.is_empty() {
+            continue;
+        }
+        if !e.entry_type.is_empty() && e.entry_type != "login" {
+            continue;
+        }
+        let mut score = 0u32;
+        if !e.title.is_empty() && lower.contains(&e.title.to_lowercase()) {
+            score += 50;
+        }
+        if let Some(dom) = registrable_domain(&e.url) {
+            if lower.contains(&dom) {
+                score += 100;
+            } else if let Some(first) = dom.split('.').next() {
+                if first.len() >= 3 && lower.contains(first) {
+                    score += 40;
+                }
+            }
+        }
+        if score > 0 && best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+            best = Some((score, e));
+        }
+    }
+    best.map(|(_, e)| e)
+}
+
+fn auto_type_matching(app: &tauri::AppHandle) -> Result<String, String> {
+    let title = security::foreground_window_title();
+    if title.trim().eq_ignore_ascii_case("VaultCore") {
+        return Err("Активное окно — VaultCore; переключитесь в браузер/приложение".into());
+    }
+    let state = app.state::<AppState>();
+    let entry = with_vault(&state, |vs| {
+        pick_entry_for_title(&vs.vault, &title)
+            .ok_or_else(|| format!("Auto-Type: нет подходящей записи для окна «{title}»"))
+    })?;
+    let pw = Zeroizing::new(entry.password.clone());
+    security::auto_type_text(&entry.username, &pw)?;
+    Ok(entry.title)
+}
+
+#[tauri::command]
+fn auto_type_entry(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    uuid: String,
+) -> CmdResult<String> {
+    let entry = with_vault(&state, |vs| vs.vault.get_entry(&uuid).map_err(err))?;
+    let _ = window.minimize();
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    let pw = Zeroizing::new(entry.password.clone());
+    security::auto_type_text(&entry.username, &pw)?;
+    Ok(entry.title)
+}
+
+fn on_global_shortcut(
+    app: &tauri::AppHandle,
+    shortcut: &tauri_plugin_global_shortcut::Shortcut,
+    event: tauri_plugin_global_shortcut::ShortcutEvent,
+) {
+    use std::str::FromStr;
+    use tauri::Emitter;
+    use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
+    if event.state != ShortcutState::Pressed {
+        return;
+    }
+    let quick = Shortcut::from_str("CommandOrControl+Shift+Space").ok();
+    let auto = Shortcut::from_str("CommandOrControl+Shift+A").ok();
+    if quick.as_ref() == Some(shortcut) {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = win.emit("vaultcore://quick-search", ());
+        }
+    } else if auto.as_ref() == Some(shortcut) {
+        let _ = auto_type_matching(app);
+    }
+}
+
 /// Запуск приложения Tauri.
 pub fn run() {
+    let shortcut_plugin = tauri_plugin_global_shortcut::Builder::new()
+        .with_shortcuts(["CommandOrControl+Shift+Space", "CommandOrControl+Shift+A"])
+        .expect("регистрация глобальных горячих клавиш")
+        .with_handler(on_global_shortcut)
+        .build();
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(shortcut_plugin)
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             vault_create,
@@ -1401,20 +1771,34 @@ pub fn run() {
             import_files,
             parse_ocr,
             ocr_image,
+            decode_qr_image,
+            capture_screen,
+            shamir_split,
+            shamir_combine,
+            hibp_check_passwords,
+            backup_vault_before_update,
+            entry_attachments,
+            entry_add_attachment,
+            entry_read_attachment,
+            entry_remove_attachment,
             quick_unlock_enable,
             quick_unlock_available,
             quick_unlock,
             quick_unlock_disable,
             secure_window,
             copy_sensitive,
+            auto_type_entry,
             media_open,
             media_import,
             media_list,
+            media_preview,
+            media_set_labels,
             media_stats,
             media_clear_previews,
             media_stream_start,
             media_stream_stop,
             media_export,
+            media_export_bulk,
             media_remove,
             peers_load,
             peers_save,

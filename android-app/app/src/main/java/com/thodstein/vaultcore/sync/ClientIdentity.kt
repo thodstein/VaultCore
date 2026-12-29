@@ -52,13 +52,13 @@ class ClientIdentity private constructor(
             override fun getServerAliases(
                 keyType: String?,
                 issuers: Array<out Principal>?,
-            ): Array<String>? = null
+            ): Array<String> = arrayOf(alias)
 
             override fun chooseServerAlias(
                 keyType: String?,
                 issuers: Array<out Principal>?,
                 socket: java.net.Socket?,
-            ): String? = null
+            ): String = alias
 
             override fun getCertificateChain(alias: String?): Array<X509Certificate> = arrayOf(cert)
 
@@ -67,6 +67,12 @@ class ClientIdentity private constructor(
 
     /** SSLContext с клиентским сертификатом (mTLS) и переданным TrustManager (pinning сервера). */
     fun sslContext(trustManager: X509TrustManager): SSLContext =
+        SSLContext.getInstance("TLS").apply {
+            init(arrayOf(keyManager()), arrayOf<TrustManager>(trustManager), SecureRandom())
+        }
+
+    /** SSLContext для серверного режима (телефон ↔ телефон): тот же ECDSA-сертификат. */
+    fun serverSslContext(trustManager: X509TrustManager): SSLContext =
         SSLContext.getInstance("TLS").apply {
             init(arrayOf(keyManager()), arrayOf<TrustManager>(trustManager), SecureRandom())
         }

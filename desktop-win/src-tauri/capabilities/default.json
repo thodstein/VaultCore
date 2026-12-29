@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "VaultCore main window capabilities",
   "windows": ["main"],
-  "permissions": ["core:default", "updater:default"]
+  "permissions": ["core:default", "updater:default", "process:default"]
 }

@@ -6,8 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import uniffi.core_rust.FfiAttachmentInfo
 import uniffi.core_rust.FfiEntry
 import uniffi.core_rust.FfiGroup
+import uniffi.core_rust.FfiMediaLabels
 import uniffi.core_rust.FfiMediaMeta
 import uniffi.core_rust.FfiMediaWriter
 import uniffi.core_rust.FfiMergeStats
@@ -16,16 +18,20 @@ import uniffi.core_rust.VaultCoreEngine
 import uniffi.core_rust.mediaClearPreviews
 import uniffi.core_rust.mediaEncryptBytes
 import uniffi.core_rust.mediaEncryptFile
+import uniffi.core_rust.mediaGetLabels
 import uniffi.core_rust.mediaGetPreview
 import uniffi.core_rust.mediaList
 import uniffi.core_rust.mediaPutPreview
 import uniffi.core_rust.mediaReadRange
 import uniffi.core_rust.mediaRemove
+import uniffi.core_rust.mediaSetLabels
 import uniffi.core_rust.mediaStorageStatsJson
+import uniffi.core_rust.shamirSplit2Of3
 import uniffi.core_rust.totpCode
 import java.io.File
 import java.security.SecureRandom
 import uniffi.core_rust.mediaWriterStart as rustMediaWriterStart
+import uniffi.core_rust.shamirCombine as rustShamirCombine
 
 /**
  * Репозиторий данных VaultCore для Android.
@@ -166,6 +172,58 @@ object VaultRepository {
                 runCatching { engine.save() }
                 refreshInternal()
                 changed
+            }
+        }
+
+    /** Обновить запись произвольными полями (OTP, карты, документы), сохраняя остальные поля. */
+    suspend fun updateEntryWithFields(
+        uuid: String,
+        fields: Map<String, String>,
+        entryType: String?,
+    ): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val changed = engine.updateEntryWithFields(uuid, fields, entryType)
+                refreshInternal()
+                changed
+            }
+        }
+
+    suspend fun listAttachments(uuid: String): Result<List<FfiAttachmentInfo>> =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.listAttachments(uuid) }
+        }
+
+    suspend fun addAttachment(
+        uuid: String,
+        name: String,
+        data: ByteArray,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                engine.addAttachment(uuid, name, data)
+                runCatching { engine.save() }
+                refreshInternal()
+            }
+        }
+
+    suspend fun getAttachment(
+        uuid: String,
+        name: String,
+    ): Result<ByteArray> =
+        withContext(Dispatchers.IO) {
+            runCatching { engine.getAttachment(uuid, name) }
+        }
+
+    suspend fun removeAttachment(
+        uuid: String,
+        name: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                engine.removeAttachment(uuid, name)
+                runCatching { engine.save() }
+                refreshInternal()
             }
         }
 
@@ -360,6 +418,31 @@ object VaultRepository {
         withContext(Dispatchers.IO) {
             runCatching { mediaGetPreview(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id) }
         }
+
+    suspend fun mediaSetLabels(
+        context: Context,
+        id: String,
+        album: String,
+        tags: List<String>,
+    ): Result<FfiMediaLabels> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                mediaSetLabels(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id, album, tags)
+            }
+        }
+
+    suspend fun mediaGetLabels(
+        context: Context,
+        id: String,
+    ): Result<FfiMediaLabels> =
+        withContext(Dispatchers.IO) {
+            runCatching { mediaGetLabels(vaultDir(), mediaMasterKeyHex(context), mediaProfile(), id) }
+        }
+
+    /** Схема Шамира 2-из-3: 3 текстовые доли для QR-восстановления. */
+    fun shamirSplit(secret: String): Result<List<String>> = runCatching { shamirSplit2Of3(secret) }
+
+    fun shamirCombine(shares: List<String>): Result<String> = runCatching { rustShamirCombine(shares) }
 
     suspend fun mediaStorageStats(context: Context): String =
         withContext(Dispatchers.IO) {

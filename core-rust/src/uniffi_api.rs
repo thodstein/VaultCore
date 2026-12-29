@@ -433,6 +433,47 @@ impl VaultCoreEngine {
         Ok(view.uuid)
     }
 
+    /// Обновить запись произвольными полями `KDBX_SCHEMA` (сохраняя остальные поля, теги и группу).
+    pub fn update_entry_with_fields(
+        &self,
+        uuid: String,
+        fields: HashMap<String, String>,
+        entry_type: Option<String>,
+    ) -> Result<bool, FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        let current = vault.get_entry(&uuid).map_err(FfiError::from)?;
+        let mut merged: BTreeMap<String, String> = current.fields.clone().into_iter().collect();
+        for (k, v) in fields {
+            if v.is_empty() {
+                merged.remove(&k);
+            } else {
+                merged.insert(k, v);
+            }
+        }
+        let input = EntryInput {
+            fields: merged,
+            tags: current.tags.clone(),
+            group_path: Vec::new(),
+            group_uuid: Some(current.group_uuid.clone()),
+            uuid: Some(uuid.clone()),
+            entry_type: entry_type.or(Some(current.entry_type.clone())),
+            favorite: current.favorite,
+        };
+        let before = current.fields;
+        let view = vault.update_entry(&uuid, &input).map_err(FfiError::from)?;
+        if view.fields != before {
+            vault.save_atomic().map_err(FfiError::from)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
     /// Создать запись с произвольным набором полей `KDBX_SCHEMA` (карты, документы, passkeys).
     pub fn create_entry_with_fields(
         &self,
@@ -479,7 +520,8 @@ impl VaultCoreEngine {
             message: "хранилище не открыто".into(),
         })?;
         let current = vault.get_entry(&uuid).map_err(FfiError::from)?;
-        let mut fields = BTreeMap::new();
+        // Сохраняем OTP и произвольные поля схемы (карты, документы, Passkeys).
+        let mut fields = current.fields.clone();
         fields.insert(F_TITLE.into(), title);
         fields.insert(F_USERNAME.into(), username);
         fields.insert(F_PASSWORD.into(), password);
@@ -660,6 +702,67 @@ impl VaultCoreEngine {
             .collect()
     }
 
+    /// Список вложений записи (имя + размер, без содержимого).
+    pub fn list_attachments(&self, uuid: String) -> Result<Vec<FfiAttachmentInfo>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_ref().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        Ok(vault
+            .list_attachments(&uuid)
+            .map_err(FfiError::from)?
+            .into_iter()
+            .map(|a| FfiAttachmentInfo {
+                name: a.name,
+                size: a.size,
+            })
+            .collect())
+    }
+
+    /// Добавить/заменить вложение записи (лимит 10 МиБ проверяет ядро).
+    pub fn add_attachment(
+        &self,
+        uuid: String,
+        name: String,
+        data: Vec<u8>,
+    ) -> Result<(), FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        vault
+            .add_attachment(&uuid, &name, &data)
+            .map_err(FfiError::from)
+    }
+
+    /// Прочитать вложение записи (байты возвращаются в RAM, не пишутся на диск).
+    pub fn get_attachment(&self, uuid: String, name: String) -> Result<Vec<u8>, FfiError> {
+        let guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_ref().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        vault.get_attachment(&uuid, &name).map_err(FfiError::from)
+    }
+
+    /// Удалить вложение записи.
+    pub fn remove_attachment(&self, uuid: String, name: String) -> Result<(), FfiError> {
+        let mut guard = self.inner.lock().map_err(|_| FfiError::Message {
+            message: "блокировка состояния ядра".into(),
+        })?;
+        let vault = guard.as_mut().ok_or_else(|| FfiError::Message {
+            message: "хранилище не открыто".into(),
+        })?;
+        vault
+            .remove_attachment(&uuid, &name)
+            .map_err(FfiError::from)
+    }
+
     /// JSON-отчёт аудита открытого хранилища (zxcvbn, дубли, устаревшие).
     pub fn audit_json(&self) -> Result<String, FfiError> {
         let guard = self.inner.lock().map_err(|_| FfiError::Message {
@@ -677,6 +780,21 @@ impl VaultCoreEngine {
 }
 
 // ===================== Медиа-сейф для Kotlin (Media3 EncryptedVcmDataSource) =====================
+
+/// Информация о вложении записи KDBX для UI.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiAttachmentInfo {
+    pub name: String,
+    pub size: u64,
+}
+
+/// Метки медиа-блоба (альбом + теги).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiMediaLabels {
+    pub id: String,
+    pub album: String,
+    pub tags: Vec<String>,
+}
 
 /// Метаданные медиа-блоба `.vcm` для Kotlin.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -749,6 +867,44 @@ pub fn media_list(
         });
     }
     Ok(out)
+}
+
+/// Сохранить альбом и теги медиа-блоба (зашифрованный `.vmi`).
+#[uniffi::export]
+pub fn media_set_labels(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+    id: String,
+    album: String,
+    tags: Vec<String>,
+) -> Result<FfiMediaLabels, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
+    let saved = vault
+        .set_labels(&id, &album, &tags)
+        .map_err(FfiError::from)?;
+    Ok(FfiMediaLabels {
+        id,
+        album: saved.album,
+        tags: saved.tags,
+    })
+}
+
+/// Прочитать альбом и теги медиа-блоба.
+#[uniffi::export]
+pub fn media_get_labels(
+    root: String,
+    master_key_hex: String,
+    profile: String,
+    id: String,
+) -> Result<FfiMediaLabels, FfiError> {
+    let vault = open_media(&root, &master_key_hex, &profile)?;
+    let labels = vault.get_labels(&id).map_err(FfiError::from)?;
+    Ok(FfiMediaLabels {
+        id,
+        album: labels.album,
+        tags: labels.tags,
+    })
 }
 
 /// Random-Access Seek: расшифровать `len` байт с `offset` (только нужные чанки, без записи на диск).
@@ -943,6 +1099,18 @@ pub fn media_writer_start(
         state: Mutex::new(Some(writer)),
         kind,
     }))
+}
+
+/// Разделить секрет восстановления по схеме Шамира 2-из-3 (3 текстовые доли для QR).
+#[uniffi::export]
+pub fn shamir_split_2_of_3(secret: String) -> Result<Vec<String>, FfiError> {
+    crate::shamir::split_text_2_of_3(&secret).map_err(FfiError::from)
+}
+
+/// Восстановить секрет по любым 2 долям Шамира (2-из-3).
+#[uniffi::export]
+pub fn shamir_combine(shares: Vec<String>) -> Result<String, FfiError> {
+    crate::shamir::combine_text(&shares).map_err(FfiError::from)
 }
 
 /// Текущий OTP-код из полей записи (без парсинга URI на стороне Kotlin).
@@ -1150,6 +1318,22 @@ mod tests {
         assert_eq!(
             media_get_preview(root.clone(), key.clone(), "real".into(), id.clone()).unwrap(),
             b"webp-preview"
+        );
+        let saved_labels = media_set_labels(
+            root.clone(),
+            key.clone(),
+            "real".into(),
+            id.clone(),
+            "Отпуск".into(),
+            vec!["море".into(), "семья".into()],
+        )
+        .unwrap();
+        assert_eq!(saved_labels.album, "Отпуск");
+        let loaded_labels =
+            media_get_labels(root.clone(), key.clone(), "real".into(), id.clone()).unwrap();
+        assert_eq!(
+            loaded_labels.tags,
+            vec!["море".to_string(), "семья".to_string()]
         );
         let stats: serde_json::Value = serde_json::from_str(
             &media_storage_stats_json(root.clone(), key.clone(), "real".into()).unwrap(),
@@ -1410,6 +1594,94 @@ mod tests {
         engine.delete_entry(uuid).unwrap();
         assert!(engine.list_entries().unwrap().is_empty());
         assert!(engine.audit_json().is_ok());
+    }
+
+    #[test]
+    fn engine_attachments_update_fields_and_shamir_ffi() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.kdbx");
+        let engine = VaultCoreEngine::new();
+        engine
+            .create_vault(
+                path.to_string_lossy().to_string(),
+                "Master-Pw-123!".into(),
+                None,
+            )
+            .unwrap();
+        let uuid = engine
+            .create_entry(
+                "Doc".into(),
+                "user".into(),
+                "pass".into(),
+                "https://example.com".into(),
+                "".into(),
+                Some("document".into()),
+                vec![],
+            )
+            .unwrap();
+        // Вложение: добавление, список, чтение, удаление.
+        assert!(engine
+            .add_attachment(uuid.clone(), "scan.pdf".into(), vec![1u8; 100])
+            .is_ok());
+        let list = engine.list_attachments(uuid.clone()).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "scan.pdf");
+        assert_eq!(list[0].size, 100);
+        assert_eq!(
+            engine
+                .get_attachment(uuid.clone(), "scan.pdf".into())
+                .unwrap(),
+            vec![1u8; 100]
+        );
+        engine.save().unwrap();
+        engine
+            .remove_attachment(uuid.clone(), "scan.pdf".into())
+            .unwrap();
+        assert!(engine.list_attachments(uuid.clone()).unwrap().is_empty());
+        // Произвольные поля (OTP/схема) сохраняются при обновлении.
+        let mut fields = HashMap::new();
+        fields.insert(
+            "otp".into(),
+            "otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP".into(),
+        );
+        fields.insert("VaultCore.Doc.Number".into(), "123456".into());
+        engine
+            .update_entry_with_fields(uuid.clone(), fields, None)
+            .unwrap();
+        let got = engine.list_entries().unwrap();
+        assert_eq!(
+            got[0].fields.get("otp").map(String::as_str),
+            Some("otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP")
+        );
+        assert_eq!(
+            got[0]
+                .fields
+                .get("VaultCore.Doc.Number")
+                .map(String::as_str),
+            Some("123456")
+        );
+        // Стандартное обновление не теряет OTP и поля схемы.
+        engine
+            .update_entry(
+                uuid.clone(),
+                "Doc2".into(),
+                "user2".into(),
+                "pass2".into(),
+                "https://example.org".into(),
+                "note".into(),
+                Some("document".into()),
+            )
+            .unwrap();
+        let got = engine.list_entries().unwrap();
+        assert_eq!(got[0].title, "Doc2");
+        assert!(got[0].fields.contains_key("otp"));
+        assert!(got[0].fields.contains_key("VaultCore.Doc.Number"));
+        // Шамир 2-из-3 через FFI.
+        let shares = shamir_split_2_of_3("секрет восстановления".into()).unwrap();
+        assert_eq!(shares.len(), 3);
+        let restored = shamir_combine(vec![shares[0].clone(), shares[2].clone()]).unwrap();
+        assert_eq!(restored, "секрет восстановления");
+        assert!(shamir_combine(vec![shares[0].clone()]).is_err());
     }
 
     #[test]

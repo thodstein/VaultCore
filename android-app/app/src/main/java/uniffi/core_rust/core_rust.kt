@@ -751,6 +751,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_media_encrypt_file(
     ): Int
+    external fun uniffi_core_rust_checksum_func_media_get_labels(
+    ): Int
     external fun uniffi_core_rust_checksum_func_media_get_preview(
     ): Int
     external fun uniffi_core_rust_checksum_func_media_list(
@@ -761,9 +763,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_media_remove(
     ): Int
+    external fun uniffi_core_rust_checksum_func_media_set_labels(
+    ): Int
     external fun uniffi_core_rust_checksum_func_media_storage_stats_json(
     ): Int
     external fun uniffi_core_rust_checksum_func_media_writer_start(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_shamir_combine(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_shamir_split_2_of_3(
     ): Int
     external fun uniffi_core_rust_checksum_func_totp_code(
     ): Int
@@ -774,6 +782,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_core_rust_checksum_method_ffimediawriter_append(
     ): Int
     external fun uniffi_core_rust_checksum_method_ffimediawriter_finish(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_add_attachment(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_audit_json(
     ): Int
@@ -797,9 +807,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_generate_password(
     ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_get_attachment(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_is_decoy(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_is_open(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_list_attachments(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_list_entries(
     ): Int
@@ -813,6 +827,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_parse_ocr(
     ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_remove_attachment(
+    ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_remove_decoy_vault(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_save(
@@ -824,6 +840,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_totp_remaining(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_update_entry(
+    ): Int
+    external fun uniffi_core_rust_checksum_method_vaultcoreengine_update_entry_with_fields(
     ): Int
     external fun uniffi_core_rust_checksum_method_vaultcoreengine_vault_info(
     ): Int
@@ -872,6 +890,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_core_rust_fn_constructor_vaultcoreengine_new(uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_add_attachment(`ptr`: Long,`uuid`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_audit_json(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_close_vault(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -894,10 +914,14 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_generate_password(`ptr`: Long,`length`: Int,`symbols`: Byte,`digits`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_get_attachment(`ptr`: Long,`uuid`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_is_decoy(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_is_open(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_list_attachments(`ptr`: Long,`uuid`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_list_entries(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_method_vaultcoreengine_list_groups(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -910,6 +934,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_parse_ocr(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_remove_attachment(`ptr`: Long,`uuid`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_core_rust_fn_method_vaultcoreengine_remove_decoy_vault(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_save(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -921,6 +947,8 @@ internal object UniffiLib {
     external fun uniffi_core_rust_fn_method_vaultcoreengine_totp_remaining(`ptr`: Long,`otpauthUri`: RustBuffer.ByValue,`unixTime`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_core_rust_fn_method_vaultcoreengine_update_entry(`ptr`: Long,`uuid`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`url`: RustBuffer.ByValue,`notes`: RustBuffer.ByValue,`entryType`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_core_rust_fn_method_vaultcoreengine_update_entry_with_fields(`ptr`: Long,`uuid`: RustBuffer.ByValue,`fields`: RustBuffer.ByValue,`entryType`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_core_rust_fn_method_vaultcoreengine_vault_info(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -942,6 +970,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_encrypt_file(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`sourcePath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_media_get_labels(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_get_preview(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_list(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -952,10 +982,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_remove(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_core_rust_fn_func_media_set_labels(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,`tags`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_storage_stats_json(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_writer_start(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_core_rust_fn_func_shamir_combine(`shares`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_shamir_split_2_of_3(`secret`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_totp_code(`otpauthUri`: RustBuffer.ByValue,`unixTime`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_core_rust_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
@@ -1104,6 +1140,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_func_media_encrypt_file() and 0xFFFF) != 3735) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_func_media_get_labels() and 0xFFFF) != 4890) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_func_media_get_preview() and 0xFFFF) != 25070) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1119,10 +1158,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_func_media_remove() and 0xFFFF) != 31922) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_func_media_set_labels() and 0xFFFF) != 40032) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_func_media_storage_stats_json() and 0xFFFF) != 63287) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_func_media_writer_start() and 0xFFFF) != 44561) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_shamir_combine() and 0xFFFF) != 62186) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_shamir_split_2_of_3() and 0xFFFF) != 58084) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_func_totp_code() and 0xFFFF) != 49479) {
@@ -1138,6 +1186,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_ffimediawriter_finish() and 0xFFFF) != 4645) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_add_attachment() and 0xFFFF) != 21314) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_audit_json() and 0xFFFF) != 59491) {
@@ -1173,10 +1224,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_generate_password() and 0xFFFF) != 58529) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_get_attachment() and 0xFFFF) != 33793) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_is_decoy() and 0xFFFF) != 52842) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_is_open() and 0xFFFF) != 42169) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_list_attachments() and 0xFFFF) != 20811) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_list_entries() and 0xFFFF) != 55815) {
@@ -1197,6 +1254,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_parse_ocr() and 0xFFFF) != 56140) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_remove_attachment() and 0xFFFF) != 62072) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_remove_decoy_vault() and 0xFFFF) != 39581) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1213,6 +1273,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_update_entry() and 0xFFFF) != 28323) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_update_entry_with_fields() and 0xFFFF) != 28807) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_vaultcoreengine_vault_info() and 0xFFFF) != 7852) {
@@ -2246,6 +2309,11 @@ public object FfiConverterTypeFfiMediaWriter: FfiConverter<FfiMediaWriter, Long>
 public interface VaultCoreEngineInterface {
     
     /**
+     * Добавить/заменить вложение записи (лимит 10 МиБ проверяет ядро).
+     */
+    fun `addAttachment`(`uuid`: kotlin.String, `name`: kotlin.String, `data`: kotlin.ByteArray)
+    
+    /**
      * JSON-отчёт аудита открытого хранилища (zxcvbn, дубли, устаревшие).
      */
     fun `auditJson`(): kotlin.String
@@ -2302,11 +2370,21 @@ public interface VaultCoreEngineInterface {
     fun `generatePassword`(`length`: kotlin.UInt, `symbols`: kotlin.Boolean, `digits`: kotlin.Boolean): kotlin.String
     
     /**
+     * Прочитать вложение записи (байты возвращаются в RAM, не пишутся на диск).
+     */
+    fun `getAttachment`(`uuid`: kotlin.String, `name`: kotlin.String): kotlin.ByteArray
+    
+    /**
      * Открыта ли ложная (Duress) база.
      */
     fun `isDecoy`(): kotlin.Boolean
     
     fun `isOpen`(): kotlin.Boolean
+    
+    /**
+     * Список вложений записи (имя + размер, без содержимого).
+     */
+    fun `listAttachments`(`uuid`: kotlin.String): List<FfiAttachmentInfo>
     
     /**
      * Список записей.
@@ -2338,6 +2416,11 @@ public interface VaultCoreEngineInterface {
     fun `parseOcr`(`text`: kotlin.String): List<FfiOcrCandidate>
     
     /**
+     * Удалить вложение записи.
+     */
+    fun `removeAttachment`(`uuid`: kotlin.String, `name`: kotlin.String)
+    
+    /**
      * Удалить ложную базу (если она есть).
      */
     fun `removeDecoyVault`(): kotlin.Boolean
@@ -2366,6 +2449,11 @@ public interface VaultCoreEngineInterface {
      * Обновить стандартные поля записи; возвращает true, если что-то изменилось.
      */
     fun `updateEntry`(`uuid`: kotlin.String, `title`: kotlin.String, `username`: kotlin.String, `password`: kotlin.String, `url`: kotlin.String, `notes`: kotlin.String, `entryType`: kotlin.String?): kotlin.Boolean
+    
+    /**
+     * Обновить запись произвольными полями `KDBX_SCHEMA` (сохраняя остальные поля, теги и группу).
+     */
+    fun `updateEntryWithFields`(`uuid`: kotlin.String, `fields`: Map<kotlin.String, kotlin.String>, `entryType`: kotlin.String?): kotlin.Boolean
     
     fun `vaultInfo`(): FfiVaultInfo
     
@@ -2488,6 +2576,25 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
             }
         }
     }
+
+    
+    /**
+     * Добавить/заменить вложение записи (лимит 10 МиБ проверяет ядро).
+     */
+    @Throws(FfiException::class)override fun `addAttachment`(`uuid`: kotlin.String, `name`: kotlin.String, `data`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_add_attachment(
+        it,
+        
+        FfiConverterString.lower(`uuid`),
+        FfiConverterString.lower(`name`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    
+    
 
     
     /**
@@ -2694,6 +2801,25 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
 
     
     /**
+     * Прочитать вложение записи (байты возвращаются в RAM, не пишутся на диск).
+     */
+    @Throws(FfiException::class)override fun `getAttachment`(`uuid`: kotlin.String, `name`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_get_attachment(
+        it,
+        
+        FfiConverterString.lower(`uuid`),
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Открыта ли ложная (Duress) база.
      */override fun `isDecoy`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -2715,6 +2841,24 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
     UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_is_open(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Список вложений записи (имя + размер, без содержимого).
+     */
+    @Throws(FfiException::class)override fun `listAttachments`(`uuid`: kotlin.String): List<FfiAttachmentInfo> {
+            return FfiConverterSequenceTypeFfiAttachmentInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_list_attachments(
+        it,
+        
+        FfiConverterString.lower(`uuid`),_status)
 }
     }
     )
@@ -2825,6 +2969,24 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Удалить вложение записи.
+     */
+    @Throws(FfiException::class)override fun `removeAttachment`(`uuid`: kotlin.String, `name`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_remove_attachment(
+        it,
+        
+        FfiConverterString.lower(`uuid`),
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    
     
 
     
@@ -2941,6 +3103,26 @@ open class VaultCoreEngine: Disposable, AutoCloseable, VaultCoreEngineInterface
     
 
     
+    /**
+     * Обновить запись произвольными полями `KDBX_SCHEMA` (сохраняя остальные поля, теги и группу).
+     */
+    @Throws(FfiException::class)override fun `updateEntryWithFields`(`uuid`: kotlin.String, `fields`: Map<kotlin.String, kotlin.String>, `entryType`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_method_vaultcoreengine_update_entry_with_fields(
+        it,
+        
+        FfiConverterString.lower(`uuid`),
+        FfiConverterMapStringString.lower(`fields`),
+        FfiConverterOptionalString.lower(`entryType`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiException::class)override fun `vaultInfo`(): FfiVaultInfo {
             return FfiConverterTypeFfiVaultInfo.lift(
     callWithHandle {
@@ -2989,6 +3171,47 @@ public object FfiConverterTypeVaultCoreEngine: FfiConverter<VaultCoreEngine, Lon
 
     override fun write(value: VaultCoreEngine, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * Информация о вложении записи KDBX для UI.
+ */
+data class FfiAttachmentInfo (
+    var `name`: kotlin.String
+    , 
+    var `size`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAttachmentInfo: FfiConverterRustBuffer<FfiAttachmentInfo> {
+    override fun read(buf: ByteBuffer): FfiAttachmentInfo {
+        return FfiAttachmentInfo(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiAttachmentInfo) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`size`)
+    )
+
+    override fun write(value: FfiAttachmentInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`size`, buf)
     }
 }
 
@@ -3247,6 +3470,52 @@ public object FfiConverterTypeFfiGroup: FfiConverterRustBuffer<FfiGroup> {
             FfiConverterOptionalString.write(value.`parentUuid`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`path`, buf)
+    }
+}
+
+
+
+/**
+ * Метки медиа-блоба (альбом + теги).
+ */
+data class FfiMediaLabels (
+    var `id`: kotlin.String
+    , 
+    var `album`: kotlin.String
+    , 
+    var `tags`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMediaLabels: FfiConverterRustBuffer<FfiMediaLabels> {
+    override fun read(buf: ByteBuffer): FfiMediaLabels {
+        return FfiMediaLabels(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMediaLabels) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`album`) +
+            FfiConverterSequenceString.allocationSize(value.`tags`)
+    )
+
+    override fun write(value: FfiMediaLabels, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`album`, buf)
+            FfiConverterSequenceString.write(value.`tags`, buf)
     }
 }
 
@@ -3618,6 +3887,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiAttachmentInfo: FfiConverterRustBuffer<List<FfiAttachmentInfo>> {
+    override fun read(buf: ByteBuffer): List<FfiAttachmentInfo> {
+        val len = buf.getInt()
+        return List<FfiAttachmentInfo>(len) {
+            FfiConverterTypeFfiAttachmentInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiAttachmentInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiAttachmentInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiAttachmentInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiAttachmentInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiEntry: FfiConverterRustBuffer<List<FfiEntry>> {
     override fun read(buf: ByteBuffer): List<FfiEntry> {
         val len = buf.getInt()
@@ -3916,6 +4213,24 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Прочитать альбом и теги медиа-блоба.
+         */
+    @Throws(FfiException::class) fun `mediaGetLabels`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String): FfiMediaLabels {
+            return FfiConverterTypeFfiMediaLabels.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_get_labels(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
+        FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Расшифровать превью `.vct` в RAM.
          */
     @Throws(FfiException::class) fun `mediaGetPreview`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String): kotlin.ByteArray {
@@ -4007,6 +4322,26 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Сохранить альбом и теги медиа-блоба (зашифрованный `.vmi`).
+         */
+    @Throws(FfiException::class) fun `mediaSetLabels`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String, `id`: kotlin.String, `album`: kotlin.String, `tags`: List<kotlin.String>): FfiMediaLabels {
+            return FfiConverterTypeFfiMediaLabels.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_media_set_labels(
+    
+        
+        FfiConverterString.lower(`root`),
+        FfiConverterString.lower(`masterKeyHex`),
+        FfiConverterString.lower(`profile`),
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`album`),
+        FfiConverterSequenceString.lower(`tags`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Статистика Storage Dashboard (JSON).
          */
     @Throws(FfiException::class) fun `mediaStorageStatsJson`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String): kotlin.String {
@@ -4037,6 +4372,36 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`kind`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Восстановить секрет по любым 2 долям Шамира (2-из-3).
+         */
+    @Throws(FfiException::class) fun `shamirCombine`(`shares`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_shamir_combine(
+    
+        
+        FfiConverterSequenceString.lower(`shares`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Разделить секрет восстановления по схеме Шамира 2-из-3 (3 текстовые доли для QR).
+         */
+    @Throws(FfiException::class) fun `shamirSplit2Of3`(`secret`: kotlin.String): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_shamir_split_2_of_3(
+    
+        
+        FfiConverterString.lower(`secret`),_status)
 }
     )
     }

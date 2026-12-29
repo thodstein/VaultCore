@@ -1,4 +1,4 @@
-# ===== VaultCore: секреты и приватные хранилища (ЗАПРЕЩЕНО коммитить) =====
+﻿# ===== VaultCore: СЃРµРєСЂРµС‚С‹ Рё РїСЂРёРІР°С‚РЅС‹Рµ С…СЂР°РЅРёР»РёС‰Р° (Р—РђРџР Р•Р©Р•РќРћ РєРѕРјРјРёС‚РёС‚СЊ) =====
 *.kdbx
 !tests/fixtures/**/*.kdbx
 !core-rust/tests/fixtures/**/*.kdbx
@@ -27,7 +27,7 @@ VaultCore_Release_Secrets_BACKUP/
 *SECRETS_BACKUP*
 *tauri*.key
 *.sig
-# ===== локальные медиа-сейфы и бэкапы =====
+# ===== Р»РѕРєР°Р»СЊРЅС‹Рµ РјРµРґРёР°-СЃРµР№С„С‹ Рё Р±СЌРєР°РїС‹ =====
 media-vault/
 vault-backups/
 *.tmp
@@ -38,7 +38,7 @@ target/
 Cargo.lock.bak
 **/uniffi-bindings/
 
-# ===== Node / Tauri / расширение =====
+# ===== Node / Tauri / СЂР°СЃС€РёСЂРµРЅРёРµ =====
 node_modules/
 **/node_modules/
 dist/
@@ -63,6 +63,7 @@ android-app/app/src/main/jniLibs/*/*.so
 
 # ===== Go =====
 browser-importer/vaultcore-browser-pull.exe
+browser-importer/*.exe
 browser-importer/*.test
 browser-importer/coverage.out
 
@@ -74,7 +75,7 @@ browser-importer/coverage.out
 Thumbs.db
 *.swp
 
-# ===== Локальные черновики (не часть репозитория) =====
+# ===== Р›РѕРєР°Р»СЊРЅС‹Рµ С‡РµСЂРЅРѕРІРёРєРё (РЅРµ С‡Р°СЃС‚СЊ СЂРµРїРѕР·РёС‚РѕСЂРёСЏ) =====
 *.docx
 
 # Kotlin/Gradle daemon cache

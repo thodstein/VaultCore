@@ -71,3 +71,19 @@
 
 - [release] Финальный тег `v1.0.0` (commit `5cfa402`) прошёл workflow `release.yml` (run 52362843550): APK 188 003 754 Б, MSI 10 379 264 Б, NSIS 7 096 044 Б, ZIP 28 317 Б, `latest.json` version `1.0.0` (совпадает с `tauri.conf.json`/Android `versionName`), `SHA256SUMS.txt`; CI run 52362834189 success.
 - [release] Публикация `latest.json`/`gh release create` требует checkout в publish-job; формат `SHA256SUMS`/`latest.json` стабилен между rc и финалом.
+
+## v1.1 hardening (2026-12-30)
+
+- [desktop] `ExcludeClipboardContentFromMonitorProcessing` добавляется через Win32 `RegisterClipboardFormatW` + `SetClipboardData` после `arboard.set_text` (не вызывать `EmptyClipboard` после вставки!). `GlobalFree` живёт в `Win32::Foundation`, не в `System::Memory`.
+- [desktop] `tauri-plugin-global-shortcut` v2: `.with_shortcuts([...])?.with_handler(fn).build()`, сравнение `Shortcut` через `FromStr` + PartialEq; Auto-Type через `SendInput` с `KEYEVENTF_UNICODE` (Tab/Enter — VK с KEYUP).
+- [desktop] `ocrs 0.14` + `rten 0.28` (`default-features=false, features=["onnx"]`) используют `rten::Model::load_static_slice(include_bytes!(...))`; модели `text-detection.onnx` (2.5 МБ) + `text-recognition.onnx` (9.7 МБ) лежат в `src-tauri/resources/ocrs/`.
+- [desktop] Firefox NSS: `key4.db` открывается через `rusqlite` (read-only); PBES2 IV в DER 14 байт требует префикс `04 0e`; `logins.db` JWE = `base64url(header)..base64url(nonce).base64url(ct).base64url(tag)` с AAD = ASCII header-сегмента.
+- [desktop] `image 0.25` `ImageDecoder::orientation()` + `apply_orientation` удаляет EXIF при перекодировании; `webp::Encoder::from_rgba(...).encode(q)` даёт lossy WebP.
+- [core] `.vmi` (альбом/теги) шифруется XChaCha20-Poly1305 ключом `SHA-256(master_key || "VMI-labels-v1")`; `VcmMeta`/FFI-структуры не менялись — метки отдельными функциями.
+- [core] FFI `update_entry` теперь клонирует текущие `fields`, сохраняя OTP/карты/документы; добавлен `update_entry_with_fields` с merge-семантикой.
+- [android] `InlinePresentation` — это `android.service.autofill.InlinePresentation(Slice, InlinePresentationSpec, bool)` (Slice из `android.app.slice`), а не `android.view.inputmethod`; Inline request берётся из `FillRequest.inlineSuggestionsRequest` (API 30+).
+- [android] WorkManager Worker в том же процессе, что UI: если `VaultRepository.isOpen.value == true`, не закрывать engine после синхронизации (иначе UI «заблокируется»). Мастер-пароль для фоновой синхронизации — только AES-GCM в AndroidKeyStore (opt-in).
+- [android] Draw-Over: `TYPE_APPLICATION_OVERLAY` + `SYSTEM_ALERT_WINDOW`; `Settings.canDrawOverlays`. Кастомная клавиатура — `InputMethodService` + `res/xml/method.xml`, Enter через `performEditorAction(EditorInfo.IME_ACTION_DONE)`.
+- [android] Сервер 18443: `ClientIdentity.serverSslContext(trustAll)`, `needClientAuth=true`, pinning по SHA-256 клиентского сертификата из `SSLSession`; `/api/v1/pair` одноразовый токен TTL 120 с; push требует разблокированного engine для merge.
+- [process] Не запускать несколько `edit` к одному файлу в одном параллельном батче — инструменты могут перетереть друг друга (терялись блоки import). Редактировать один файл последовательно.
+- [process] Gradle на этой машине иногда падает DNS на repo.maven.apache.org; помогает `GRADLE_OPTS="-Djava.net.preferIPv4Stack=true"`.

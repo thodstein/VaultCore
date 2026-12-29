@@ -904,7 +904,61 @@ pub struct HistoryView {
     pub modified: Option<String>,
 }
 
+/// Информация о вложении записи (без содержимого).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentInfo {
+    pub name: String,
+    pub size: u64,
+}
+
 impl Vault {
+    /// Список вложений записи.
+    pub fn list_attachments(&self, uuid: &str) -> CoreResult<Vec<AttachmentInfo>> {
+        let eid = EntryId::from_uuid(parse_uuid(uuid)?);
+        let entry = self
+            .db
+            .entry(eid)
+            .ok_or_else(|| CoreError::NotFound(format!("запись {uuid}")))?;
+        let mut out: Vec<AttachmentInfo> = entry
+            .attachments_named()
+            .map(|(name, att)| AttachmentInfo {
+                name: name.to_string(),
+                size: att.data.get().len() as u64,
+            })
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
+    }
+
+    /// Добавить/заменить вложение (не более 10 МиБ).
+    pub fn add_attachment(&mut self, uuid: &str, name: &str, data: &[u8]) -> CoreResult<()> {
+        if name.trim().is_empty() {
+            return Err(CoreError::InvalidFormat(
+                "имя вложения не может быть пустым".into(),
+            ));
+        }
+        add_attachment(&mut self.db, uuid, name, data)
+    }
+
+    /// Прочитать вложение (расшифрованные байты в памяти).
+    pub fn get_attachment(&self, uuid: &str, name: &str) -> CoreResult<Vec<u8>> {
+        get_attachment(&self.db, uuid, name)
+    }
+
+    /// Удалить вложение записи.
+    pub fn remove_attachment(&mut self, uuid: &str, name: &str) -> CoreResult<()> {
+        let eid = EntryId::from_uuid(parse_uuid(uuid)?);
+        let mut entry = self
+            .db
+            .entry_mut(eid)
+            .ok_or_else(|| CoreError::NotFound(format!("запись {uuid}")))?;
+        if entry.attachment_by_name_mut(name).is_none() {
+            return Err(CoreError::NotFound(format!("вложение {name}")));
+        }
+        entry.remove_attachment_by_name(name);
+        Ok(())
+    }
+
     /// История изменений записи (новые версии первыми).
     pub fn entry_history(&self, uuid: &str) -> CoreResult<Vec<HistoryView>> {
         let eid = EntryId::from_uuid(parse_uuid(uuid)?);

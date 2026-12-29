@@ -62,6 +62,15 @@ pub struct VcmMeta {
     pub created_at: u64,
 }
 
+/// Метаданные альбома и тегов медиа-блоба (хранятся в зашифрованном `.vmi`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaLabels {
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
 /// Статистика для Storage Dashboard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageStats {
@@ -513,13 +522,17 @@ impl MediaVault {
         self.read_range(id, 0, meta.original_size as usize)
     }
 
-    /// Удалить блоб (и его превью).
+    /// Удалить блоб (и его превью/метки).
     pub fn remove(&self, id: &str) -> CoreResult<()> {
         let (path, _) = self.locate(id)?;
         fs::remove_file(path)?;
         let preview = self.root.join(format!("{id}.vct"));
         if preview.exists() {
             let _ = fs::remove_file(preview);
+        }
+        let labels = self.root.join(format!("{id}.vmi"));
+        if labels.exists() {
+            let _ = fs::remove_file(labels);
         }
         Ok(())
     }
@@ -688,6 +701,83 @@ impl MediaVault {
         let (path, _) = self.locate(id)?;
         let data = fs::read(path)?;
         Ok(sha256_hex(&data))
+    }
+
+    // ---------- Зашифрованные альбомы/теги (.vmi) ----------
+
+    fn labels_cipher(&self) -> XChaCha20Poly1305 {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(*self.master_key);
+        h.update(b"VMI-labels-v1");
+        let key = h.finalize();
+        XChaCha20Poly1305::new(&key)
+    }
+
+    /// Сохранить альбом и теги блоба в зашифрованном виде (`.vmi`).
+    pub fn set_labels(&self, id: &str, album: &str, tags: &[String]) -> CoreResult<MediaLabels> {
+        let id = Self::parse_id(id)?;
+        // Метки можно ставить только существующему блобу.
+        let _ = self.locate(&id)?;
+        let mut clean_tags: Vec<String> = Vec::new();
+        for t in tags {
+            let t = t.trim();
+            if !t.is_empty() && !clean_tags.iter().any(|x| x == t) {
+                clean_tags.push(t.to_string());
+            }
+        }
+        let labels = MediaLabels {
+            album: album.trim().to_string(),
+            tags: clean_tags,
+        };
+        let plain = serde_json::to_vec(&labels)
+            .map_err(|e| CoreError::InvalidFormat(format!("labels JSON: {e}")))?;
+        let nonce_vec = random_bytes(24)?;
+        let ct = self
+            .labels_cipher()
+            .encrypt(
+                XNonce::from_slice(&nonce_vec),
+                Payload {
+                    msg: &plain,
+                    aad: b"VMI1",
+                },
+            )
+            .map_err(|_| CoreError::Crypto("ошибка шифрования меток медиа".into()))?;
+        let mut blob = Vec::with_capacity(4 + 24 + ct.len());
+        blob.extend_from_slice(b"VMI1");
+        blob.extend_from_slice(&nonce_vec);
+        blob.extend_from_slice(&ct);
+        let path = self.root.join(format!("{id}.vmi"));
+        let tmp = self.root.join(format!("{id}.vmi.tmp"));
+        fs::write(&tmp, &blob)?;
+        atomic_replace(&tmp, &path)?;
+        Ok(labels)
+    }
+
+    /// Прочитать альбом и теги блоба (пустые, если меток ещё нет).
+    pub fn get_labels(&self, id: &str) -> CoreResult<MediaLabels> {
+        let id = Self::parse_id(id)?;
+        let path = self.root.join(format!("{id}.vmi"));
+        if !path.exists() {
+            return Ok(MediaLabels::default());
+        }
+        let blob = fs::read(&path)?;
+        if blob.len() < 4 + 24 + TAG_SIZE || &blob[0..4] != b"VMI1" {
+            return Err(CoreError::InvalidFormat("повреждён .vmi".into()));
+        }
+        let plain = Zeroizing::new(
+            self.labels_cipher()
+                .decrypt(
+                    XNonce::from_slice(&blob[4..28]),
+                    Payload {
+                        msg: &blob[28..],
+                        aad: b"VMI1",
+                    },
+                )
+                .map_err(|_| CoreError::Crypto("не удалось расшифровать метки медиа".into()))?,
+        );
+        serde_json::from_slice(&plain)
+            .map_err(|e| CoreError::InvalidFormat(format!("labels JSON: {e}")))
     }
 }
 
@@ -1018,6 +1108,42 @@ mod tests {
         raw[HEADER_SIZE + chunk_len..HEADER_SIZE + 2 * chunk_len].copy_from_slice(&c0);
         fs::write(&path, &raw).unwrap();
         assert!(vault.read_range(&id, 0, 16).is_err());
+    }
+
+    #[test]
+    fn labels_are_encrypted_roundtrip_and_removed_with_blob() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = MediaVault::open(dir.path().join("mv"), key(17)).unwrap();
+        let id = Uuid::new_v4().to_string();
+        vault
+            .encrypt_bytes(&id, MediaKind::Photo, b"photo-bytes")
+            .unwrap();
+        assert_eq!(vault.get_labels(&id).unwrap(), MediaLabels::default());
+        let saved = vault
+            .set_labels(
+                &id,
+                " Отпуск ",
+                &["море".into(), " семья ".into(), "море".into(), "".into()],
+            )
+            .unwrap();
+        assert_eq!(saved.album, "Отпуск");
+        assert_eq!(saved.tags, vec!["море".to_string(), "семья".to_string()]);
+        // Сырой файл не содержит открытых меток.
+        let raw = fs::read(vault.root().join(format!("{id}.vmi"))).unwrap();
+        assert_eq!(&raw[0..4], b"VMI1");
+        assert!(!raw
+            .windows("Отпуск".len())
+            .any(|w| w == "Отпуск".as_bytes()));
+        assert_eq!(vault.get_labels(&id).unwrap(), saved);
+        // Порча тега ломает расшифровку.
+        let mut tampered = raw.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        fs::write(vault.root().join(format!("{id}.vmi")), &tampered).unwrap();
+        assert!(vault.get_labels(&id).is_err());
+        // Удаление блоба удаляет и метки.
+        vault.remove(&id).unwrap();
+        assert!(!vault.root().join(format!("{id}.vmi")).exists());
     }
 
     #[test]

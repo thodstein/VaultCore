@@ -43,6 +43,8 @@ class VaultViewModel(
 
     var lastError by mutableStateOf<String?>(null)
     var lastNotice by mutableStateOf<String?>(null)
+    private var failedUnlockAttempts = 0
+    private var unlockLockedUntilMs = 0L
 
     private val _pendingOcrText = MutableStateFlow<String?>(null)
     val pendingOcrText: StateFlow<String?> = _pendingOcrText
@@ -85,15 +87,31 @@ class VaultViewModel(
         password: String,
         onDone: (Boolean) -> Unit = {},
     ) {
+        val now = System.currentTimeMillis()
+        if (now < unlockLockedUntilMs) {
+            val wait = ((unlockLockedUntilMs - now) / 1000L) + 1
+            lastError = "Слишком много неверных попыток входа. Подождите $wait с"
+            onDone(false)
+            return
+        }
         viewModelScope.launch {
             VaultRepository.open(path, password).fold(
                 onSuccess = {
+                    failedUnlockAttempts = 0
+                    unlockLockedUntilMs = 0L
                     session.unlock()
                     lastError = null
                     onDone(true)
                 },
                 onFailure = {
-                    lastError = it.message ?: "Не удалось открыть хранилище"
+                    failedUnlockAttempts++
+                    if (failedUnlockAttempts >= 5) {
+                        val waitMs = minOf(300_000L, 15_000L * (1L shl (failedUnlockAttempts - 5).coerceAtMost(4)))
+                        unlockLockedUntilMs = System.currentTimeMillis() + waitMs
+                        lastError = "Слишком много неверных попыток. Вход заблокирован на ${waitMs / 1000} с"
+                    } else {
+                        lastError = it.message ?: "Не удалось открыть хранилище"
+                    }
                     onDone(false)
                 },
             )
@@ -150,6 +168,29 @@ class VaultViewModel(
         }
     }
 
+    fun createEntryWithOtp(
+        title: String,
+        username: String,
+        password: String,
+        url: String,
+        notes: String,
+        otp: String,
+    ) {
+        viewModelScope.launch {
+            val fields = mutableMapOf<String, String>()
+            fields["Title"] = title
+            if (username.isNotEmpty()) fields["UserName"] = username
+            if (password.isNotEmpty()) fields["Password"] = password
+            if (url.isNotEmpty()) fields["URL"] = url
+            if (notes.isNotEmpty()) fields["Notes"] = notes
+            if (otp.isNotBlank()) fields["otp"] = otp
+            VaultRepository.createEntryWithFields(fields, "login", emptyList()).fold(
+                onSuccess = { notify("Запись создана") },
+                onFailure = { lastError = it.message },
+            )
+        }
+    }
+
     fun updateEntry(
         entry: FfiEntry,
         title: String,
@@ -157,10 +198,20 @@ class VaultViewModel(
         password: String,
         url: String,
         notes: String,
+        otp: String = entry.otp,
         onDone: () -> Unit = {},
     ) {
         viewModelScope.launch {
-            VaultRepository.updateEntry(entry.uuid, title, username, password, url, notes, entry.entryType.ifBlank { "login" }).fold(
+            val fields =
+                mapOf(
+                    "Title" to title,
+                    "UserName" to username,
+                    "Password" to password,
+                    "URL" to url,
+                    "Notes" to notes,
+                    "otp" to otp,
+                )
+            VaultRepository.updateEntryWithFields(entry.uuid, fields, entry.entryType.ifBlank { "login" }).fold(
                 onSuccess = {
                     notify("Запись обновлена")
                     onDone()

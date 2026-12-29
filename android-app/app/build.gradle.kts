@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Версия из тега/CI (VERSION_NAME) или 1.0.0 по умолчанию.
-val versionNameValue: String = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+// Версия из тега/CI (VERSION_NAME) или 1.1.0 по умолчанию.
+val versionNameValue: String = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
 
 fun semverCode(v: String): Int {
     val parts = v.substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }
@@ -127,6 +127,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Документы/FileProvider для обновлений и экспорта
     implementation("androidx.core:core-ktx:1.15.0")
+    // Фоновая синхронизация (WorkManager, без GMS)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

@@ -22,6 +22,7 @@ pub mod merge;
 pub mod ocr_parser;
 pub mod schema;
 pub mod search;
+pub mod shamir;
 pub mod sync_backup;
 pub mod sync_bt_frame;
 pub mod sync_bt_session;

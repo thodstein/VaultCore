@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -461,8 +464,8 @@ private fun EntriesScreen(
         EntryEditorDialog(
             initial = e,
             onDismiss = { editing = null },
-            onSave = { title, user, pass, url, notes ->
-                vm.updateEntry(e, title, user, pass, url, notes)
+            onSave = { title, user, pass, url, notes, otp ->
+                vm.updateEntry(e, title, user, pass, url, notes, otp)
                 editing = null
             },
         )
@@ -471,8 +474,8 @@ private fun EntriesScreen(
         EntryEditorDialog(
             initial = null,
             onDismiss = { creating = false },
-            onSave = { title, user, pass, url, notes ->
-                vm.createEntry(title, user, pass, url, notes, "login", emptyList())
+            onSave = { title, user, pass, url, notes, otp ->
+                vm.createEntryWithOtp(title, user, pass, url, notes, otp)
                 creating = false
             },
         )
@@ -511,6 +514,42 @@ private fun EntryDetailDialog(
     val scope = rememberCoroutineScope()
     var reveal by remember { mutableStateOf(false) }
     var totp by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var attachments by remember { mutableStateOf<List<uniffi.core_rust.FfiAttachmentInfo>>(emptyList()) }
+    var attachStatus by remember { mutableStateOf("") }
+    val attachPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    runCatching {
+                        val bytes =
+                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: error("не удалось прочитать файл")
+                        require(bytes.size <= 10 * 1024 * 1024) { "файл больше 10 МБ — используйте Медиа-сейф" }
+                        var name = "attachment.bin"
+                        context.contentResolver
+                            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c ->
+                                if (c.moveToFirst()) {
+                                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                    if (idx >= 0) c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+                                }
+                            }
+                        VaultRepository.addAttachment(entry.uuid, name, bytes).getOrThrow()
+                        name
+                    }.fold(
+                        onSuccess = { name ->
+                            attachStatus = "Вложение «$name» добавлено"
+                            VaultRepository.listAttachments(entry.uuid).onSuccess { attachments = it }
+                        },
+                        onFailure = { attachStatus = "Ошибка вложения: ${it.message}" },
+                    )
+                }
+            }
+        }
+
+    LaunchedEffect(entry.uuid) {
+        VaultRepository.listAttachments(entry.uuid).onSuccess { attachments = it }
+    }
 
     LaunchedEffect(entry.otp) {
         if (entry.otp.isNotBlank()) {
@@ -564,6 +603,13 @@ private fun EntryDetailDialog(
                     DetailRow("URL", entry.url, onCopy = {
                         copySensitive(context, scope, "URL", entry.url)
                     }, onLarge = { onLargeType(entry.url) })
+                    if (entry.url.startsWith("https://") || entry.url.startsWith("http://")) {
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(IsolatedWebViewActivity.intent(context, entry.url))
+                            }
+                        }) { Text("Открыть в изолированном WebView (JS отключён)") }
+                    }
                 }
                 if (entry.otp.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -595,6 +641,39 @@ private fun EntryDetailDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Вложения KDBX (≤ 10 МБ)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                attachments.forEach { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "${a.name} · ${"%.1f".format(a.size.toDouble() / 1024.0)} КБ",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = {
+                            scope.launch {
+                                VaultRepository.removeAttachment(entry.uuid, a.name).fold(
+                                    onSuccess = {
+                                        attachments = attachments.filterNot { it.name == a.name }
+                                        attachStatus = "Вложение «${a.name}» удалено"
+                                    },
+                                    onFailure = { attachStatus = "Ошибка: ${it.message}" },
+                                )
+                            }
+                        }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { attachPicker.launch(arrayOf("*/*")) }) { Text("Прикрепить файл") }
+                    if (attachStatus.isNotEmpty()) {
+                        Text(attachStatus, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
@@ -636,15 +715,24 @@ private fun DetailRow(
 private fun EntryEditorDialog(
     initial: FfiEntry?,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String) -> Unit,
+    onSave: (String, String, String, String, String, String) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var username by remember { mutableStateOf(initial?.username ?: "") }
     var password by remember { mutableStateOf(initial?.password ?: "") }
     var url by remember { mutableStateOf(initial?.url ?: "") }
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
+    var otp by remember { mutableStateOf(initial?.otp ?: "") }
     var generate by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val passwordKeyboard =
+        KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            autoCorrectEnabled = false,
+            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+        )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -657,9 +745,15 @@ private fun EntryEditorDialog(
                 OutlinedTextField(value = username, onValueChange = {
                     username = it
                 }, label = { Text("Логин / Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = password, onValueChange = {
-                    password = it
-                }, label = { Text("Пароль") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Пароль") },
+                    singleLine = true,
+                    visualTransformation = VisualTransformation.None,
+                    keyboardOptions = passwordKeyboard,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(
                         onClick = { scope.launch { VaultRepository.generatePassword(20).onSuccess { password = it } } },
@@ -674,6 +768,19 @@ private fun EntryEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
+                    value = otp,
+                    onValueChange = { otp = it },
+                    label = { Text("2FA: otpauth:// или steam://") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { showQr = true }) { Text("Сканировать QR 2FA") }
+                    if (otp.isNotBlank()) {
+                        TextButton(onClick = { otp = "" }) { Text("Очистить 2FA") }
+                    }
+                }
+                OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Заметки") },
@@ -682,10 +789,20 @@ private fun EntryEditorDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(title, username, password, url, notes) }, enabled = title.isNotBlank()) { Text("Сохранить") }
+            Button(onClick = { onSave(title, username, password, url, notes, otp) }, enabled = title.isNotBlank()) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+    if (showQr) {
+        QrScanDialog(
+            context = context,
+            onDismiss = { showQr = false },
+            onQr = {
+                otp = it
+                showQr = false
+            },
+        )
+    }
     LaunchedEffect(generate) {
         if (generate) {
             VaultRepository.generatePassphrase(6, true).onSuccess {
