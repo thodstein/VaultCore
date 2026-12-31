@@ -1,4 +1,8 @@
 package com.thodstein.vaultcore.ui
+import com.thodstein.vaultcore.nfc.NfcOtpActivity
+import com.thodstein.vaultcore.sync.SmartOffload
+import com.thodstein.vaultcore.data.EmergencyKit
+
 
 import android.Manifest
 import android.app.Activity
@@ -126,6 +130,7 @@ fun MediaPanel(
     var statsJson by remember { mutableStateOf("{}") }
     var playerId by remember { mutableStateOf<String?>(null) }
     var previews by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var offloadedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var labels by remember { mutableStateOf<Map<String, uniffi.core_rust.FfiMediaLabels>>(emptyMap()) }
     var labelTarget by remember { mutableStateOf<FfiMediaMeta?>(null) }
     var labelAlbum by remember { mutableStateOf("") }
@@ -181,6 +186,13 @@ fun MediaPanel(
         }
         for (m in items) {
             VaultRepository.mediaGetLabels(context, m.id).onSuccess { labelMap[m.id] = it }
+        }
+        val offloaded = SmartOffload.offloadedIds(context)
+        offloadedIds = offloaded
+        for (id in offloaded) {
+            if (map[id] == null) {
+                VaultRepository.mediaGetPreview(context, id).onSuccess { map[id] = it }
+            }
         }
         previews = map
         labels = labelMap
@@ -323,6 +335,42 @@ fun MediaPanel(
                 },
                 onDelete = { vm.deleteMedia(m.id) },
             )
+        }
+        val offloadedOnly = offloadedIds.filter { id -> items.none { it.id == id } }
+        if (offloadedOnly.isNotEmpty()) {
+            Text("Smart Offload — видео на ПК, превью на смартфоне (${offloadedOnly.size})", fontWeight = FontWeight.SemiBold)
+            offloadedOnly.forEach { id ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val bmp = previews[id]?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+                        if (bmp != null) {
+                            Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(56.dp))
+                        } else {
+                            Box(
+                                Modifier.size(56.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("▶", color = MaterialTheme.colorScheme.primary, fontSize = 22.sp) }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(id.take(8) + "…", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Видео выгружено на ПК; локально осталось только превью",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = {
+                            SmartOffload.clearOffloaded(context, id)
+                            offloadedIds = offloadedIds - id
+                            vm.notify("Видео будет докачано с ПК при следующей синхронизации")
+                        }) { Text("Вернуть с ПК") }
+                    }
+                }
+            }
         }
     }
     labelTarget?.let { m ->
@@ -483,6 +531,8 @@ fun SyncPanel(
     var showBtConfirm by remember { mutableStateOf(false) }
     var serverInfo by remember { mutableStateOf(AndroidSyncServer.info()) }
     var serverStatus by remember { mutableStateOf("") }
+    var offloadStatus by remember { mutableStateOf("") }
+    var offloadBusy by remember { mutableStateOf(false) }
 
     val clientFp = remember { runCatching { ClientIdentity.loadOrCreate(context).certSha256 }.getOrDefault("—") }
     val btFp = remember { runCatching { BtSyncClient.identityFingerprint(context) }.getOrDefault("—") }
@@ -507,7 +557,7 @@ fun SyncPanel(
                     context,
                     policy,
                     reach,
-                    "vault.kdbx",
+                    File(VaultRepository.vaultPath ?: "vault.kdbx").name,
                     allowHeavyVideoOverBluetooth = confirmHeavyBt,
                 )
             }.fold(
@@ -562,6 +612,34 @@ fun SyncPanel(
                 pairingStatus = ""
                 showPairDialog = true
             }) { Text("Сопряжение (QR/JSON)") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !offloadBusy,
+                onClick = {
+                    offloadBusy = true
+                    offloadStatus = "Smart Offload видео на ПК…"
+                    scope.launch {
+                        runCatching { SyncEngine.smartOffloadToPc(context, policy, reach) }.fold(
+                            onSuccess = { result ->
+                                policy = policy.copy()
+                                runCatching { file.writeText(policy.toJson()) }
+                                offloadStatus = result.message
+                                vm.notify(result.message)
+                                vm.refreshMedia()
+                            },
+                            onFailure = {
+                                offloadStatus = "Ошибка Smart Offload: ${it.message}"
+                                vm.notify(offloadStatus)
+                            },
+                        )
+                        offloadBusy = false
+                    }
+                },
+            ) { Text(if (offloadBusy) "Smart Offload…" else "Smart Offload видео на ПК (оставить превью)") }
+        }
+        if (offloadStatus.isNotEmpty()) {
+            Text(offloadStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         outcomes.forEach { o ->
             Text(
@@ -780,6 +858,26 @@ fun SyncPanel(
                         ).ifBlank { "все" }} · последняя синхронизация: ${peer.lastSyncUtc ?: "—"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = peer.syncVaults.joinToString(", "),
+                        onValueChange = { value ->
+                            val vaults =
+                                value
+                                    .split(",")
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                            policy =
+                                policy.copy(
+                                    peers =
+                                        policy.peers.toMutableList().also {
+                                            it[idx] = peer.copy(syncVaults = vaults)
+                                        },
+                                )
+                        },
+                        label = { Text("Базы для этого устройства (через запятую; пусто = все)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -1259,6 +1357,46 @@ fun SettingsPanel(
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             vm.notify(if (result.values.all { it }) "Bluetooth-разрешения выданы" else "Bluetooth-разрешения не выданы")
         }
+    val smsPermLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            vm.notify(if (granted) "Разрешение RECEIVE_SMS выдано" else "Разрешение RECEIVE_SMS не выдано")
+        }
+    var meshInterval by remember { mutableStateOf(BackgroundSync.intervalMinutes(context)) }
+    var shareOnceSecret by remember { mutableStateOf("") }
+    var shareOnceTtl by remember { mutableStateOf("3600") }
+    var shareOnceToken by remember { mutableStateOf("") }
+    var shareOnceOpenInput by remember { mutableStateOf("") }
+    var shareOnceResult by remember { mutableStateOf("") }
+    var kitRecoverySecret by remember { mutableStateOf("") }
+    var kitNotes by remember { mutableStateOf("") }
+    var kitStatus by remember { mutableStateOf("") }
+    var kitPendingLines by remember { mutableStateOf<List<String>?>(null) }
+    var kitPendingShares by remember { mutableStateOf<List<String>>(emptyList()) }
+    val kitLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+            val lines = kitPendingLines
+            kitPendingLines = null
+            if (uri != null && lines != null) {
+                scope.launch {
+                    val res =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                    EmergencyKit.writePdf(out, lines, kitPendingShares)
+                                } ?: error("не удалось открыть поток записи")
+                            }
+                        }
+                    kitStatus = res.fold({ "Emergency Kit PDF сохранён: $uri" }, { "Ошибка PDF: ${it.message}" })
+                }
+            }
+        }
+    val smsGranted =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    val notifListenerEnabled =
+        Settings.Secure
+            .getString(context.contentResolver, "enabled_notification_listeners")
+            ?.contains(context.packageName) == true
+    val savedVaults = remember { VaultRepository.savedVaultPaths(context) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Настройки", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -1454,6 +1592,196 @@ fun SettingsPanel(
         }
         if (bgStatus.isNotEmpty()) {
             Text(bgStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Расписание автоматического mesh-обмена (WorkManager): каждые $meshInterval мин", style = MaterialTheme.typography.labelSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(15, 30, 60, 120).forEach { mins ->
+                AssistChip(
+                    onClick = {
+                        BackgroundSync.setInterval(context, mins)
+                        meshInterval = BackgroundSync.intervalMinutes(context)
+                        bgStatus = BackgroundSync.lastStatus(context)
+                        backgroundSyncStatus =
+                            if (BackgroundSync.isEnabled(
+                                    context,
+                                )
+                            ) {
+                                "Интервал mesh-синхронизации: $meshInterval мин"
+                            } else {
+                                "Интервал сохранён (включите фоновую синхронизацию)"
+                            }
+                    },
+                    label = { Text((if (meshInterval == mins) "● " else "○ ") + "$mins мин") },
+                )
+            }
+        }
+
+        Text("Перехват SMS / Push OTP (автозаполнение кодов)", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Коды из SMS и push-уведомлений хранятся локально 2 минуты и предлагаются в Autofill для поля OTP (источник: ${
+                if (smsGranted) "SMS разрешён" else "SMS не разрешён"
+            }, Push-доступ: ${if (notifListenerEnabled) "включён" else "выключен"}).",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                if (!smsGranted) smsPermLauncher.launch(Manifest.permission.RECEIVE_SMS) else vm.notify("RECEIVE_SMS уже разрешён")
+            }) { Text("Разрешить RECEIVE_SMS") }
+            OutlinedButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { vm.notify("Не удалось открыть настройки уведомлений") }
+            }) { Text("Доступ к уведомлениям (Push OTP)") }
+        }
+
+        Text("NFC / YubiKey OTP", fontWeight = FontWeight.SemiBold)
+        OutlinedButton(
+            onClick = {
+                runCatching { context.startActivity(Intent(context, NfcOtpActivity::class.java)) }
+                    .onFailure { vm.notify("NFC недоступен: ${it.message}") }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Сканировать NFC-метку (YubiKey OTP / modhex)") }
+
+        val kitInfo = VaultRepository.lastInfo
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val vaultPath = VaultRepository.vaultPath ?: ""
+                val shares =
+                    if (kitRecoverySecret.isNotBlank()) {
+                        VaultRepository
+                            .shamirSplit(
+                                kitRecoverySecret,
+                            ).getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                kitPendingLines =
+                    EmergencyKit.buildLines(
+                        vaultPath = vaultPath,
+                        info = kitInfo,
+                        shares = shares,
+                        notes = kitNotes,
+                        dateUtc = EmergencyKit.nowUtc(),
+                    )
+                kitPendingShares = shares
+                kitLauncher.launch("VaultCore-EmergencyKit.pdf")
+                kitStatus = if (shares.isNotEmpty()) "Формирование PDF с 3 долями Шамира…" else "Формирование PDF…"
+            },
+        ) { Text("Emergency Kit PDF (инструкция восстановления)") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = kitRecoverySecret,
+                onValueChange = { kitRecoverySecret = it },
+                label = { Text("Секрет восстановления (опц., доли Шамира)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = kitNotes,
+                onValueChange = { kitNotes = it },
+                label = { Text("Заметки") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (kitStatus.isNotEmpty()) {
+            Text(kitStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+
+        Text("Share Once (одноразовый секрет)", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = shareOnceSecret,
+                onValueChange = { shareOnceSecret = it },
+                label = { Text("Секрет") },
+                singleLine = true,
+                modifier = Modifier.weight(1.4f),
+            )
+            OutlinedTextField(
+                value = shareOnceTtl,
+                onValueChange = { shareOnceTtl = it },
+                label = { Text("TTL, сек") },
+                singleLine = true,
+                modifier = Modifier.weight(0.6f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = shareOnceSecret.isNotEmpty(),
+                onClick = {
+                    val ttl = shareOnceTtl.toLongOrNull() ?: 3600L
+                    VaultRepository
+                        .shareOnceCreateToken(
+                            shareOnceSecret,
+                            ttl.coerceAtLeast(10L),
+                            System.currentTimeMillis() / 1000L,
+                        ).fold(
+                            onSuccess = {
+                                shareOnceToken = it
+                                shareOnceSecret = ""
+                                shareOnceResult = "Токен создан (TTL $ttl с). Передайте его получателю один раз."
+                            },
+                            onFailure = { shareOnceResult = "Ошибка: ${it.message}" },
+                        )
+                },
+            ) { Text("Создать Share Once") }
+        }
+        if (shareOnceToken.isNotEmpty()) {
+            val bmp = remember(shareOnceToken) { makeQrBitmap(shareOnceToken) }
+            if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = "QR Share Once", modifier = Modifier.size(200.dp))
+            Text(shareOnceToken, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = shareOnceOpenInput,
+                onValueChange = { shareOnceOpenInput = it },
+                label = { Text("Токен vcso1.… для однократного открытия") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                enabled = shareOnceOpenInput.isNotBlank(),
+                onClick = {
+                    VaultRepository.shareOnceOpenToken(context, shareOnceOpenInput.trim(), System.currentTimeMillis() / 1000L).fold(
+                        onSuccess = {
+                            shareOnceResult = "Секрет: $it"
+                            shareOnceOpenInput = ""
+                        },
+                        onFailure = { shareOnceResult = "Ошибка: ${it.message}" },
+                    )
+                },
+            ) { Text("Открыть") }
+        }
+        if (shareOnceResult.isNotEmpty()) {
+            Text(shareOnceResult, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+
+        Text("Multi-Vault (сохранённые базы)", fontWeight = FontWeight.SemiBold)
+        if (savedVaults.isEmpty()) {
+            Text("Список пуст — откройте или создайте базу, путь сохранится автоматически.", style = MaterialTheme.typography.labelSmall)
+        } else {
+            savedVaults.forEach { p ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(File(p).name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text(
+                        p,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.weight(2f),
+                    )
+                    TextButton(onClick = {
+                        VaultRepository.forgetVaultPath(context, p)
+                        vm.notify("Путь убран из быстрых хранилищ")
+                    }) { Text("Убрать") }
+                }
+            }
+        }
+        ToggleRow("Загружать фавиконки сайтов напрямую (HTTPS, кэш в памяти)", vm.faviconsEnabled) { checked ->
+            vm.updateFaviconsEnabled(checked)
         }
 
         Text("Аудит безопасности (zxcvbn, дубли, устаревшие) и HIBP", fontWeight = FontWeight.SemiBold)
@@ -1723,6 +2051,11 @@ private fun OnboardingChecklist(
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
     val credentialApi = CredentialSupport.isAvailable()
+    val smsOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    val notifOk =
+        Settings.Secure
+            .getString(context.contentResolver, "enabled_notification_listeners")
+            ?.contains(pkg) == true
     val imeEnabled =
         Settings.Secure
             .getString(context.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
@@ -1780,6 +2113,12 @@ private fun OnboardingChecklist(
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Выбрать клавиатуру VaultCore (системный переключатель)") }
+        OnboardingRow("9. SMS OTP (RECEIVE_SMS)", smsOk, "Открыть настройки приложения / выдать SMS") {
+            openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+        }
+        OnboardingRow("10. Push OTP (доступ к уведомлениям)", notifOk, "Открыть доступ к уведомлениям") {
+            openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
         Text(
             if (credentialApi) {
                 "7. Credential Manager API: доступен (Android 14+) — Passkeys KPEX_PASSKEY_* активны"

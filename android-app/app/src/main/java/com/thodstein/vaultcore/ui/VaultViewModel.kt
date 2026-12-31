@@ -41,6 +41,14 @@ class VaultViewModel(
     var autoLockSeconds by mutableStateOf(prefs.getInt("autolock_seconds", 120))
         private set
 
+    var faviconsEnabled by mutableStateOf(prefs.getBoolean("favicons", true))
+        private set
+
+    fun updateFaviconsEnabled(value: Boolean) {
+        faviconsEnabled = value
+        prefs.edit().putBoolean("favicons", value).apply()
+    }
+
     var lastError by mutableStateOf<String?>(null)
     var lastNotice by mutableStateOf<String?>(null)
     private var failedUnlockAttempts = 0
@@ -99,6 +107,7 @@ class VaultViewModel(
                 onSuccess = {
                     failedUnlockAttempts = 0
                     unlockLockedUntilMs = 0L
+                    VaultRepository.rememberVaultPath(getApplication(), path)
                     session.unlock()
                     lastError = null
                     onDone(true)
@@ -126,6 +135,7 @@ class VaultViewModel(
         viewModelScope.launch {
             VaultRepository.create(path, password).fold(
                 onSuccess = {
+                    VaultRepository.rememberVaultPath(getApplication(), path)
                     session.unlock()
                     lastError = null
                     onDone(true)
@@ -162,6 +172,22 @@ class VaultViewModel(
                 onSuccess = {
                     notify("Запись создана")
                     onDone()
+                },
+                onFailure = { lastError = it.message },
+            )
+        }
+    }
+
+    fun createFromTemplate(
+        fields: Map<String, String>,
+        entryType: String,
+        tags: List<String> = listOf("шаблон"),
+    ) {
+        viewModelScope.launch {
+            val merged = LinkedHashMap(fields)
+            VaultRepository.createEntryWithFields(merged, entryType, listOf("Шаблоны")).fold(
+                onSuccess = {
+                    notify("Запись создана из шаблона (${tags.joinToString(", ")})")
                 },
                 onFailure = { lastError = it.message },
             )

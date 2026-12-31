@@ -1101,6 +1101,79 @@ pub fn media_writer_start(
     }))
 }
 
+/// Создать одноразовый секрет Share Once (токен `vcso1.…`, TTL в секундах).
+#[uniffi::export]
+pub fn share_once_create(
+    secret: String,
+    ttl_seconds: u64,
+    now_unix: u64,
+) -> Result<String, FfiError> {
+    crate::share_once::create_share_once(&secret, ttl_seconds, now_unix).map_err(FfiError::from)
+}
+
+/// Открыть Share Once с фиксацией использования в журнале каталога хранилища.
+#[uniffi::export]
+pub fn share_once_open(
+    vault_dir: String,
+    token: String,
+    now_unix: u64,
+) -> Result<String, FfiError> {
+    let ledger = std::path::Path::new(&vault_dir).join("share-once-used.json");
+    crate::share_once::open_share_once(&ledger, &token, now_unix).map_err(FfiError::from)
+}
+
+/// Список шаблонов документов РФ (JSON).
+#[uniffi::export]
+pub fn entry_templates_json() -> Result<String, FfiError> {
+    serde_json::to_string(&crate::templates::document_templates()).map_err(|e| FfiError::Message {
+        message: e.to_string(),
+    })
+}
+
+/// Разобрать YubiKey OTP без AES-ключа (public ID + валидация modhex).
+#[uniffi::export]
+pub fn yubikey_parse_otp(otp: String) -> Result<String, FfiError> {
+    let info = crate::yubikey::parse_yubikey_otp_public(&otp).map_err(FfiError::from)?;
+    serde_json::to_string(&info).map_err(|e| FfiError::Message {
+        message: e.to_string(),
+    })
+}
+
+/// APDU SELECT приложения Yubico (для NFC IsoDep/PCSC).
+#[uniffi::export]
+pub fn yubikey_select_apdu() -> Vec<u8> {
+    crate::yubikey::select_apdu()
+}
+
+/// APDU HMAC-SHA1 challenge-response (slot 1/2, challenge ≤ 64 байт).
+#[uniffi::export]
+pub fn yubikey_hmac_apdu(challenge: Vec<u8>, slot: u8) -> Result<Vec<u8>, FfiError> {
+    crate::yubikey::hmac_apdu(&challenge, slot).map_err(FfiError::from)
+}
+
+/// Ответ APDU YubiKey -> 20 байт HMAC-SHA1 (проверяет статус 0x9000).
+#[uniffi::export]
+pub fn yubikey_parse_hmac_response(response: Vec<u8>) -> Result<Vec<u8>, FfiError> {
+    crate::yubikey::parse_hmac_response(&response).map_err(FfiError::from)
+}
+
+/// SHA-256(ответ HMAC-SHA1) — компонент composite key для KDBX.
+#[uniffi::export]
+pub fn yubikey_composite_component(hmac_response: Vec<u8>) -> Result<String, FfiError> {
+    crate::yubikey::composite_component(&hmac_response)
+        .map(hex::encode)
+        .map_err(FfiError::from)
+}
+
+/// Расшифровать и проверить YubiKey OTP указанным AES-128 ключом (32 hex-символа).
+#[uniffi::export]
+pub fn yubikey_decrypt_otp(otp: String, aes_key_hex: String) -> Result<String, FfiError> {
+    let info = crate::yubikey::decrypt_yubikey_otp(&otp, &aes_key_hex).map_err(FfiError::from)?;
+    serde_json::to_string(&info).map_err(|e| FfiError::Message {
+        message: e.to_string(),
+    })
+}
+
 /// Разделить секрет восстановления по схеме Шамира 2-из-3 (3 текстовые доли для QR).
 #[uniffi::export]
 pub fn shamir_split_2_of_3(secret: String) -> Result<Vec<String>, FfiError> {

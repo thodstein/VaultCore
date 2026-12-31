@@ -6,6 +6,7 @@ import type {
   BtServerInfo,
   IrohNodeInfo,
   EntryPayload,
+  EntryTemplate,
   EntryView,
   GroupView,
   ImportSummary,
@@ -22,6 +23,7 @@ import type {
   VaultInfo,
   WebDavMediaOutcome,
   WebDavVaultOutcome,
+  YubikeyOtpInfo,
 } from "./types";
 
 const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -59,6 +61,17 @@ export const api = {
   captureScreen: () => call<ScreenCapture>("capture_screen"),
   shamirSplit: (secret: string) => call<string[]>("shamir_split", { secret }),
   shamirCombine: (shares: string[]) => call<string>("shamir_combine", { shares }),
+  shareOnceCreate: (secret: string, ttlSeconds: number, nowUnix: number) =>
+    call<string>("share_once_create", { secret, ttlSeconds, nowUnix }),
+  shareOnceOpen: (token: string, nowUnix: number) => call<string>("share_once_open", { token, nowUnix }),
+  entryTemplates: () => call<EntryTemplate[]>("entry_templates"),
+  yubikeyParse: (otp: string) => call<YubikeyOtpInfo>("yubikey_parse", { otp }),
+  yubikeyDecrypt: (otp: string, aesKeyHex: string) => call<YubikeyOtpInfo>("yubikey_decrypt", { otp, aesKeyHex }),
+  yubikeyHmacSha1: (challenge: string, secret: string) => call<string>("yubikey_hmac_sha1", { challenge, secret }),
+  openExternal: (url: string) => call<void>("open_external", { url }),
+  exportEmergencyKit: (destPath: string, recoveryShares: string[], notes: string) =>
+    call<string>("export_emergency_kit", { destPath, recoveryShares, notes }),
+  fetchFavicon: (url: string) => call<string | null>("fetch_favicon", { url }),
   hibpCheckPasswords: (passwords: string[]) => call<number[]>("hibp_check_passwords", { passwords }),
   backupVaultBeforeUpdate: () => call<string>("backup_vault_before_update"),
   autoTypeEntry: (uuid: string) => call<string>("auto_type_entry", { uuid }),

@@ -29,7 +29,9 @@ use core_rust::ocr_parser::{parse_ocr_text, OcrCandidate};
 use core_rust::schema::*;
 use core_rust::sync_backup::{self, FileWatcher};
 use core_rust::sync_peers::{PeerRegistry, TransportReachability};
+use core_rust::templates::EntryTemplate;
 use core_rust::totp::parse_otpauth;
+use core_rust::yubikey::YubikeyOtpInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +58,7 @@ struct AppState {
     bt_server: Mutex<Option<bt_rfcomm::BtRfcommServer>>,
     file_watcher: Mutex<Option<FileWatcher>>,
     iroh_node: Mutex<Option<p2p_iroh::RunningIrohNode>>,
+    favicons: Mutex<std::collections::HashMap<String, Option<String>>>,
 }
 
 /// Каталог данных приложения (`%LOCALAPPDATA%\VaultCore`).
@@ -1649,6 +1652,243 @@ fn iroh_sync_vault(
     Err("iroh: не удалось разрешить конфликт за 4 попытки".into())
 }
 
+// ===================== v1.2: Share Once, шаблоны, Emergency Kit, favicons, YubiKey, Change-Password =====================
+
+#[tauri::command]
+fn share_once_create(secret: String, ttl_seconds: u64, now_unix: u64) -> CmdResult<String> {
+    core_rust::share_once::create_share_once(&secret, ttl_seconds, now_unix).map_err(err)
+}
+
+#[tauri::command]
+fn share_once_open(
+    state: tauri::State<'_, AppState>,
+    token: String,
+    now_unix: u64,
+) -> CmdResult<String> {
+    let dir = with_vault(&state, |vs| {
+        Ok(vs
+            .path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from(".")))
+    })?;
+    let ledger = dir.join("share-once-used.json");
+    core_rust::share_once::open_share_once(&ledger, &token, now_unix).map_err(err)
+}
+
+#[tauri::command]
+fn entry_templates() -> Vec<EntryTemplate> {
+    core_rust::templates::document_templates()
+}
+
+#[tauri::command]
+fn yubikey_parse(otp: String) -> CmdResult<YubikeyOtpInfo> {
+    core_rust::yubikey::parse_yubikey_otp_public(&otp).map_err(err)
+}
+
+#[tauri::command]
+fn yubikey_decrypt(otp: String, aes_key_hex: String) -> CmdResult<YubikeyOtpInfo> {
+    core_rust::yubikey::decrypt_yubikey_otp(&otp, &aes_key_hex).map_err(err)
+}
+
+#[tauri::command]
+fn yubikey_hmac_sha1(challenge: String, secret: String) -> String {
+    core_rust::yubikey::hmac_sha1_hex(secret.as_bytes(), challenge.as_bytes())
+}
+
+#[tauri::command]
+fn open_external(url: String) -> CmdResult<()> {
+    let parsed = url::Url::parse(url.trim()).map_err(|e| format!("некорректный URL: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => return Err(format!("разрешены только http/https (получено {other})")),
+    }
+    open::that(parsed.as_str()).map_err(|e| format!("не удалось открыть URL: {e}"))
+}
+
+#[tauri::command]
+fn export_emergency_kit(
+    state: tauri::State<'_, AppState>,
+    dest_path: String,
+    recovery_shares: Vec<String>,
+    notes: String,
+) -> CmdResult<String> {
+    let (vault_path, info) = with_vault(&state, |vs| {
+        Ok((
+            vs.requested_path.to_string_lossy().to_string(),
+            vs.vault.info(),
+        ))
+    })?;
+    let dest = PathBuf::from(&dest_path);
+    build_emergency_kit_pdf(&dest, &vault_path, &info, &recovery_shares, &notes)?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+fn build_emergency_kit_pdf(
+    dest: &Path,
+    vault_path: &str,
+    info: &VaultInfo,
+    shares: &[String],
+    notes: &str,
+) -> CmdResult<()> {
+    use genpdf::{elements, style, Element as _};
+    let font_dir = Path::new("C:\\Windows\\Fonts");
+    let load = |name: &str| -> CmdResult<genpdf::fonts::FontData> {
+        let data = std::fs::read(font_dir.join(name)).map_err(|e| format!("шрифт {name}: {e}"))?;
+        genpdf::fonts::FontData::new(data, None).map_err(|e| format!("шрифт {name}: {e}"))
+    };
+    let family = genpdf::fonts::FontFamily {
+        regular: load("arial.ttf")?,
+        bold: load("arialbd.ttf")?,
+        italic: load("ariali.ttf")?,
+        bold_italic: load("arialbi.ttf")?,
+    };
+    let mut doc = genpdf::Document::new(family);
+    doc.set_title("VaultCore Emergency Kit");
+    doc.set_minimal_conformance();
+    doc.set_font_size(10);
+    let mut decorator = genpdf::SimplePageDecorator::new();
+    decorator.set_margins(16);
+    doc.set_page_decorator(decorator);
+
+    doc.push(
+        elements::Paragraph::new("VaultCore Emergency Kit")
+            .styled(style::Style::new().bold().with_font_size(18)),
+    );
+    doc.push(elements::Paragraph::new(format!(
+        "Дата формирования (UTC): {}",
+        chrono::Utc::now().format("%Y-%m-%d %H:%M:%S")
+    )));
+    doc.push(elements::Paragraph::new(format!("Файл базы: {vault_path}")));
+    doc.push(elements::Paragraph::new(format!(
+        "Формат: KDBX {} · шифр: {} · KDF: {} · записей: {} · групп: {} · удалённых: {} · размер: {} Б",
+        info.version, info.cipher, info.kdf, info.entry_count, info.group_count, info.deleted_count, info.size_bytes
+    )));
+    doc.push(elements::Paragraph::new(""));
+    doc.push(
+        elements::Paragraph::new("1. Инструкция по восстановлению доступа")
+            .styled(style::Style::new().bold().with_font_size(13)),
+    );
+    for line in [
+        "• Храните этот документ и доли восстановления раздельно (сейф, банковская ячейка, доверенное лицо).",
+        "• Откройте vault.kdbx в VaultCore или совместимом менеджере (KeePassXC / KeePassDX) с мастер-паролем и keyfile.",
+        "• Мастер-пароль в документ не записывается. Для восстановления используйте схему Шамира 2-из-3 (любые 2 доли из 3).",
+        "• Резервные копии vault.kdbx создаются автоматически (ротация 5) рядом с базой в vault-backups/.",
+        "• При компрометации немедленно смените мастер-пароль и восстановите базу из офлайн-бэкапа.",
+        "• Медиа-сейф (media-vault/) хранится отдельно от KDBX и расшифровывается только ключом из записи media_vault_config.",
+    ] {
+        doc.push(elements::Paragraph::new(line));
+    }
+    if !shares.is_empty() {
+        doc.push(elements::Paragraph::new(""));
+        doc.push(
+            elements::Paragraph::new("2. Доли восстановления Шамира 2-из-3")
+                .styled(style::Style::new().bold().with_font_size(13)),
+        );
+        for (i, s) in shares.iter().enumerate() {
+            doc.push(elements::Paragraph::new(format!("Доля {}: {}", i + 1, s)));
+        }
+    }
+    if !notes.trim().is_empty() {
+        doc.push(elements::Paragraph::new(""));
+        doc.push(
+            elements::Paragraph::new("Заметки владельца")
+                .styled(style::Style::new().bold().with_font_size(13)),
+        );
+        for line in notes.lines() {
+            doc.push(elements::Paragraph::new(line));
+        }
+    }
+    doc.push(elements::Paragraph::new(""));
+    doc.push(elements::Paragraph::new(
+        "Документ сгенерирован локально VaultCore; в интернет ничего не передавалось.",
+    ));
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(err)?;
+        }
+    }
+    let tmp = dest.with_extension("pdf.tmp");
+    doc.render_to_file(&tmp).map_err(err)?;
+    std::fs::rename(&tmp, dest).map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn fetch_favicon(state: tauri::State<'_, AppState>, url: String) -> CmdResult<Option<String>> {
+    let parsed = url::Url::parse(url.trim()).map_err(|e| format!("URL: {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Ok(None);
+    }
+    let Some(host) = parsed.host_str() else {
+        return Ok(None);
+    };
+    if host.eq_ignore_ascii_case("localhost")
+        || parsed
+            .host()
+            .map(|h| matches!(h, url::Host::Ipv4(_) | url::Host::Ipv6(_)))
+            .unwrap_or(true)
+    {
+        return Ok(None);
+    }
+    let host = host.to_ascii_lowercase();
+    if let Some(cached) = state
+        .favicons
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&host).cloned())
+    {
+        return Ok(cached);
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(4))
+        .build();
+    let mut result: Option<String> = None;
+    for path in ["/favicon.ico", "/apple-touch-icon.png"] {
+        let target = format!("https://{host}{path}");
+        let Ok(resp) = agent.get(&target).call() else {
+            continue;
+        };
+        if resp.status() != 200 {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let mut reader = std::io::Read::take(resp.into_reader(), 262_145);
+        if std::io::Read::read_to_end(&mut reader, &mut bytes).is_err()
+            || bytes.is_empty()
+            || bytes.len() > 262_144
+        {
+            continue;
+        }
+        if let Some(data_url) = favicon_data_url(&bytes) {
+            result = Some(data_url);
+            break;
+        }
+    }
+    if let Ok(mut cache) = state.favicons.lock() {
+        cache.insert(host, result.clone());
+    }
+    Ok(result)
+}
+
+fn favicon_data_url(bytes: &[u8]) -> Option<String> {
+    let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        "image/x-icon"
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        "image/jpeg"
+    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
 // ===================== Auto-Type и глобальные горячие клавиши =====================
 
 fn pick_entry_for_title(vault: &Vault, title: &str) -> Option<EntryView> {
@@ -1775,6 +2015,15 @@ pub fn run() {
             capture_screen,
             shamir_split,
             shamir_combine,
+            share_once_create,
+            share_once_open,
+            entry_templates,
+            yubikey_parse,
+            yubikey_decrypt,
+            yubikey_hmac_sha1,
+            open_external,
+            export_emergency_kit,
+            fetch_favicon,
             hibp_check_passwords,
             backup_vault_before_update,
             entry_attachments,
@@ -1826,4 +2075,52 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("ошибка запуска VaultCore");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn favicon_data_url_detects_images_and_rejects_unknown() {
+        let png = [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        assert!(favicon_data_url(&png)
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        let ico = [0x00u8, 0x00, 0x01, 0x00, 0x01, 0x00];
+        assert!(favicon_data_url(&ico)
+            .unwrap()
+            .starts_with("data:image/x-icon;base64,"));
+        assert!(favicon_data_url(b"<html>not an icon</html>").is_none());
+        assert!(favicon_data_url(&[]).is_none());
+    }
+
+    #[test]
+    fn emergency_kit_pdf_is_generated_locally() {
+        if !Path::new("C:\\Windows\\Fonts\\arial.ttf").exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("EmergencyKit.pdf");
+        let info = VaultInfo {
+            version: "KDBX 4".into(),
+            cipher: "AES-256-CBC".into(),
+            kdf: "Argon2id".into(),
+            entry_count: 7,
+            group_count: 2,
+            deleted_count: 1,
+            size_bytes: 4096,
+        };
+        build_emergency_kit_pdf(
+            &dest,
+            "C:\\VaultCore\\vault.kdbx",
+            &info,
+            &["vcshamir1:1:aa".into(), "vcshamir1:2:bb".into()],
+            "хранить в сейфе",
+        )
+        .unwrap();
+        let bytes = std::fs::read(&dest).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(bytes.len() > 1000);
+    }
 }

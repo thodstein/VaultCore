@@ -5,7 +5,7 @@ plugins {
 }
 
 // Версия из тега/CI (VERSION_NAME) или 1.1.0 по умолчанию.
-val versionNameValue: String = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
+val versionNameValue: String = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
 
 fun semverCode(v: String): Int {
     val parts = v.substringBefore('-').split('.').mapNotNull { it.toIntOrNull() }

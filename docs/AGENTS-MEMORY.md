@@ -92,3 +92,11 @@
 
 - [release] Тег `v1.1.0` (commit c807c4d) прошёл `release.yml` (run 52588938042): APK 189 399 645 Б, MSI 25 477 120 Б, NSIS 21 127 553 Б, ZIP 28 316 Б, `latest.json` version `1.1.0`; CI 52586880355 на c807c4d success.
 - [ci] Windows Tauri CI с `ocrs/rten/rusqlite/webp` занял ~9m23s (в пределах лимита); release-сборка Windows ~11m10s.
+
+## v1.2 (2027-01-01)
+
+- [donors] Отчёт по 16 донорам: `docs/DONORS_ANALYSIS.md`. Ключевые паттерны: YubiKey PC/SC APDU (`00 A4 04 00 07 A0000005272001`; HMAC `00 01 30|38 00 40` + 64B challenge с padLen; ответ 20B + SW 9000; composite = SHA-256(response)); OTP 16B = uid[6] + useCounter u16 LE + timestamp[3] + session u8 + random u16 + crc16 (CRC-16/CCITT reflected poly 0x8408 init 0xFFFF residual 0xF0B8); App Association = package + SHA-256 сертификата подписи; Emergency Kit PDF с QR на каждую долю; Share Once журнал хранит только SHA-256 id.
+- [core] `share_once.rs` (`vcso1.` токен, XChaCha20-Poly1305, TTL, SHA-256-журнал), `templates.rs` (7 шаблонов РФ), `yubikey.rs` (modhex/OTP/CRC/APDU/HMAC/composite). FFI: `share_once_create/open`, `entry_templates_json`, `yubikey_parse_otp/decrypt_otp/select_apdu/hmac_apdu/parse_hmac_response/composite_component`.
+- [desktop] Tauri commands: `share_once_*`, `entry_templates`, `yubikey_*`, `open_external`, `export_emergency_kit` (genpdf + Arial), `fetch_favicon` (https only, IP/localhost blocked, 256КБ, magic bytes, cache). UI: Multi-Vault chips, шаблоны в EntryEditor, Change-Password Helper, Share Once, Emergency Kit PDF, YubiKey, фавиконки, sync_vaults на устройство.
+- [android] Multi-Vault savedVaultPaths, SmartOffload + `SyncEngine.smartOffloadToPc`, BackgroundSync интервал 15..720 мин, EmergencyKit PdfDocument + QR долей, OtpParser/Store/SmsReceiver/NotificationListener, AppAssociations с SHA-256 подписи, FaviconLoader, NfcOtpActivity (NDEF + IsoDep APDU HMAC-SHA1), Change-Password Helper, шаблоны. Тесты: 36.
+- [process] `edit` может терять ранее добавленные импорты при серии правок файла; после массовых правок проверять `^import` одним проходом. PowerShell `-replace '^(package ...)'` без `\n` склеивает package и import — проверять первые строки.

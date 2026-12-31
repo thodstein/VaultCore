@@ -102,22 +102,15 @@ object BackgroundSync {
         }.getOrNull()
     }
 
-    fun enable(
+    fun intervalMinutes(context: Context): Int = prefs(context).getInt("interval_min", 15).coerceIn(15, 720)
+
+    private fun schedule(
         context: Context,
-        vaultPath: String,
-        masterPassword: String,
+        minutes: Int,
     ) {
-        val blob = encrypt(masterPassword.toByteArray(Charsets.UTF_8))
-        prefs(context)
-            .edit()
-            .putBoolean(KEY_ENABLED, true)
-            .putString(KEY_PATH, vaultPath)
-            .putString(KEY_BLOB, blob)
-            .putString(KEY_STATUS, "Фоновая синхронизация включена (каждые 15 мин при сети)")
-            .apply()
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val request =
-            PeriodicWorkRequestBuilder<BackgroundSyncWorker>(15, TimeUnit.MINUTES)
+            PeriodicWorkRequestBuilder<BackgroundSyncWorker>(minutes.toLong(), TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
@@ -125,6 +118,36 @@ object BackgroundSync {
             ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
+    }
+
+    /** Изменить интервал автоматического mesh-обмена по расписанию (15..720 минут). */
+    fun setInterval(
+        context: Context,
+        minutes: Int,
+    ) {
+        val clean = minutes.coerceIn(15, 720)
+        prefs(context).edit().putInt("interval_min", clean).apply()
+        if (isEnabled(context)) {
+            schedule(context, clean)
+            setLastStatus(context, "Интервал mesh-синхронизации: каждые $clean мин")
+        }
+    }
+
+    fun enable(
+        context: Context,
+        vaultPath: String,
+        masterPassword: String,
+    ) {
+        val blob = encrypt(masterPassword.toByteArray(Charsets.UTF_8))
+        val interval = intervalMinutes(context)
+        prefs(context)
+            .edit()
+            .putBoolean(KEY_ENABLED, true)
+            .putString(KEY_PATH, vaultPath)
+            .putString(KEY_BLOB, blob)
+            .putString(KEY_STATUS, "Фоновая mesh-синхронизация включена (каждые $interval мин при сети)")
+            .apply()
+        schedule(context, interval)
     }
 
     fun disable(context: Context) {

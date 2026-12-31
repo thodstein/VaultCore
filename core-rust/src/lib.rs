@@ -23,13 +23,16 @@ pub mod ocr_parser;
 pub mod schema;
 pub mod search;
 pub mod shamir;
+pub mod share_once;
 pub mod sync_backup;
 pub mod sync_bt_frame;
 pub mod sync_bt_session;
 pub mod sync_http;
 pub mod sync_peers;
+pub mod templates;
 pub mod totp;
 pub mod uniffi_api;
+pub mod yubikey;
 
 pub use error::{CoreError, CoreResult};
 

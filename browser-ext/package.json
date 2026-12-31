@@ -1,7 +1,7 @@
 {
   "name": "vaultcore-browser-ext",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "VaultCore browser extension — Manifest V3 (Chromium + Firefox) + native proxy (keepassxc-browser style)",
   "type": "module",
   "scripts": {

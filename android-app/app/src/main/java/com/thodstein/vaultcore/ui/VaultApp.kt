@@ -1,9 +1,18 @@
 package com.thodstein.vaultcore.ui
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.thodstein.vaultcore.autofill.AppAssociations
+import org.json.JSONArray
+import org.json.JSONObject
+
 
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.OpenableColumns
@@ -84,10 +93,21 @@ import androidx.fragment.app.FragmentActivity
 import com.thodstein.vaultcore.data.VaultRepository
 import com.thodstein.vaultcore.security.BiometricUnlock
 import com.thodstein.vaultcore.ui.theme.VaultCoreTheme
+import com.thodstein.vaultcore.util.FaviconLoader
 import com.thodstein.vaultcore.util.PasswordStrength
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.core_rust.FfiEntry
+import java.io.File
+
+data class TemplateUi(
+    val id: String,
+    val title: String,
+    val description: String,
+    val entryType: String,
+    val fields: Map<String, String>,
+    val tags: List<String>,
+)
 
 enum class Tab(
     val label: String,
@@ -178,6 +198,7 @@ private fun LockScreen(
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val biometricEnrolled = remember { BiometricUnlock.isEnrolled(context) && BiometricUnlock.canUseBiometric(context) }
+    val savedVaults = remember { VaultRepository.savedVaultPaths(context) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
@@ -193,6 +214,20 @@ private fun LockScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
+        if (savedVaults.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                savedVaults.take(3).forEach { saved ->
+                    AssistChip(
+                        onClick = { path = saved },
+                        label = { Text(File(saved).name + if (path == saved) " ●" else "") },
+                    )
+                }
+                if (savedVaults.size > 3) Text("+${savedVaults.size - 3}", style = MaterialTheme.typography.labelSmall)
+            }
+        }
         OutlinedTextField(
             value = path,
             onValueChange = { path = it },
@@ -342,6 +377,52 @@ private fun EntriesScreen(
     var creating by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<FfiEntry?>(null) }
     var largeType by remember { mutableStateOf<String?>(null) }
+    var showTemplates by remember { mutableStateOf(false) }
+    var templates by remember { mutableStateOf<List<TemplateUi>>(emptyList()) }
+    var favicons by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+
+    LaunchedEffect(showTemplates) {
+        if (showTemplates && templates.isEmpty()) {
+            templates =
+                runCatching {
+                    val arr = JSONArray(VaultRepository.templatesJson().getOrThrow())
+                    (0 until arr.length()).map { i ->
+                        val o = arr.getJSONObject(i)
+                        val fields = LinkedHashMap<String, String>()
+                        val fo = o.optJSONObject("fields") ?: JSONObject()
+                        fo.keys().forEach { k -> fields[k] = fo.optString(k) }
+                        val tags = ArrayList<String>()
+                        o.optJSONArray("tags")?.let { a -> for (j in 0 until a.length()) tags.add(a.optString(j)) }
+                        TemplateUi(
+                            id = o.optString("id"),
+                            title = o.optString("title"),
+                            description = o.optString("description"),
+                            entryType = o.optString("entry_type", "login"),
+                            fields = fields,
+                            tags = tags,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+        }
+    }
+
+    LaunchedEffect(entries, vm.faviconsEnabled) {
+        if (!vm.faviconsEnabled) return@LaunchedEffect
+        val map = favicons.toMutableMap()
+        val hosts =
+            entries
+                .mapNotNull { e ->
+                    runCatching { Uri.parse(e.url).host }.getOrNull()
+                }.filter { it.isNotBlank() }
+                .distinct()
+                .take(24)
+        for (host in hosts) {
+            if (!map.containsKey(host)) {
+                FaviconLoader.load(host)?.let { map[host] = it }
+            }
+        }
+        if (map.size != favicons.size) favicons = map
+    }
 
     val filtered =
         remember(entries, query, favoritesOnly) {
@@ -369,6 +450,7 @@ private fun EntriesScreen(
                 modifier = Modifier.weight(1f),
             )
             AssistChip(onClick = { favoritesOnly = !favoritesOnly }, label = { Text(if (favoritesOnly) "★" else "☆") })
+            TextButton(onClick = { showTemplates = true }) { Text("Шаблоны") }
             IconButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, contentDescription = "Новая запись") }
         }
         if (filtered.isEmpty()) {
@@ -418,7 +500,13 @@ private fun EntriesScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (e.favorite) Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC107), modifier = Modifier.size(18.dp))
+                                val favHost = runCatching { Uri.parse(e.url).host }.getOrNull().orEmpty()
+                                val favBitmap = favicons[favHost]
+                                if (favBitmap != null) {
+                                    Image(bitmap = favBitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(20.dp))
+                                } else if (e.favorite) {
+                                    Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC107), modifier = Modifier.size(18.dp))
+                                }
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -480,6 +568,27 @@ private fun EntriesScreen(
             },
         )
     }
+    if (showTemplates) {
+        AlertDialog(
+            onDismissRequest = { showTemplates = false },
+            title = { Text("Шаблоны документов РФ и карточек") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (templates.isEmpty()) Text("Загрузка…")
+                    templates.forEach { t ->
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                vm.createFromTemplate(t.fields, t.entryType, t.tags)
+                                showTemplates = false
+                            },
+                        ) { Text("${t.title} — ${t.description}", maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTemplates = false }) { Text("Закрыть") } },
+        )
+    }
     largeType?.let { value ->
         AlertDialog(
             onDismissRequest = { largeType = null },
@@ -516,6 +625,30 @@ private fun EntryDetailDialog(
     var totp by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var attachments by remember { mutableStateOf<List<uniffi.core_rust.FfiAttachmentInfo>>(emptyList()) }
     var attachStatus by remember { mutableStateOf("") }
+    var changeNewPass by remember { mutableStateOf("") }
+    var changeStatus by remember { mutableStateOf("") }
+    var showAssoc by remember { mutableStateOf(false) }
+    var assocStatus by remember { mutableStateOf("") }
+    var appList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    LaunchedEffect(showAssoc) {
+        if (showAssoc && appList.isEmpty()) {
+            appList =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val pm = context.packageManager
+                    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    pm
+                        .queryIntentActivities(intent, 0)
+                        .mapNotNull { ri ->
+                            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                            if (pkg == context.packageName) return@mapNotNull null
+                            val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                            label to pkg
+                        }.distinctBy { it.second }
+                        .sortedBy { it.first.lowercase() }
+                }
+        }
+    }
     val attachPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -611,6 +744,62 @@ private fun EntryDetailDialog(
                         }) { Text("Открыть в изолированном WebView (JS отключён)") }
                     }
                 }
+                if (entry.entryType.isEmpty() || entry.entryType == "login") {
+                    Text(
+                        "Change-Password Helper",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                VaultRepository.generatePassword(20).fold(
+                                    onSuccess = {
+                                        changeNewPass = it
+                                        changeStatus = "Новый пароль сгенерирован — скопируйте, смените на сайте и сохраните."
+                                    },
+                                    onFailure = { changeStatus = "Ошибка генерации: ${it.message}" },
+                                )
+                            }
+                        }) { Text("Сгенерировать новый пароль") }
+                        if (entry.url.startsWith("https://") || entry.url.startsWith("http://")) {
+                            OutlinedButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.url))) }
+                                    .onFailure { changeStatus = "Не удалось открыть браузер: ${it.message}" }
+                            }) { Text("Открыть сайт") }
+                        }
+                    }
+                    if (changeNewPass.isNotBlank()) {
+                        Text(changeNewPass, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { copySensitive(context, scope, "новый пароль", changeNewPass) }) { Text("Копировать") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    VaultRepository
+                                        .updateEntry(
+                                            entry.uuid,
+                                            entry.title,
+                                            entry.username,
+                                            changeNewPass,
+                                            entry.url,
+                                            entry.notes,
+                                            entry.entryType.ifBlank { "login" },
+                                        ).fold(
+                                            onSuccess = {
+                                                changeStatus = "Новый пароль сохранён в запись"
+                                                changeNewPass = ""
+                                                vm.notify("Пароль обновлён (Change-Password Helper)")
+                                            },
+                                            onFailure = { changeStatus = "Ошибка сохранения: ${it.message}" },
+                                        )
+                                }
+                            }) { Text("Сохранить новый пароль") }
+                        }
+                    }
+                    if (changeStatus.isNotEmpty()) {
+                        Text(changeStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 if (entry.otp.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("2FA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -672,6 +861,29 @@ private fun EntryDetailDialog(
                     OutlinedButton(onClick = { attachPicker.launch(arrayOf("*/*")) }) { Text("Прикрепить файл") }
                     if (attachStatus.isNotEmpty()) {
                         Text(attachStatus, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    }
+                }
+                Text(
+                    "App Association Manager (приоритет автозаполнения)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { showAssoc = !showAssoc }) {
+                        Text(if (showAssoc) "Скрыть приложения" else "Привязать к приложению")
+                    }
+                    if (assocStatus.isNotEmpty()) {
+                        Text(assocStatus, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (showAssoc) {
+                    Text("Выберите приложение для приоритетного автозаполнения:", style = MaterialTheme.typography.labelSmall)
+                    appList.take(80).forEach { (label, pkg) ->
+                        TextButton(onClick = {
+                            AppAssociations.set(context, pkg, entry.uuid)
+                            assocStatus = "Привязано: $label ($pkg)"
+                            showAssoc = false
+                        }) { Text("$label — $pkg", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }

@@ -158,13 +158,13 @@ object SyncEngine {
         throw IOException("не удалось разрешить конфликт KDBX за 4 попытки")
     }
 
-    private data class MediaCounts(
+    internal data class MediaCounts(
         var downloaded: Int = 0,
         var uploaded: Int = 0,
         var skipped: Int = 0,
     )
 
-    private suspend fun syncMediaHttps(
+    internal suspend fun syncMediaHttps(
         client: SyncHttpClient,
         context: Context,
     ): MediaCounts {
@@ -177,6 +177,11 @@ object SyncEngine {
         for (item in manifest) {
             if (item.deletedAt != null) {
                 findLocalMedia(dir, item.id)?.let { runCatching { it.delete() } }
+                continue
+            }
+            // Smart Offload: видео, выгруженное на ПК, не скачиваем повторно (превью .vct остаётся).
+            if (item.mediaType == "video" && SmartOffload.isOffloaded(context, item.id)) {
+                counts.skipped++
                 continue
             }
             val local = findLocalMedia(dir, item.id, item.mediaType)
@@ -469,6 +474,90 @@ object SyncEngine {
         client.put(manifestRel, bytes)
         return counts
     }
+
+    data class SmartOffloadResult(
+        val offloaded: Int,
+        val skipped: Int,
+        val message: String,
+    )
+
+    /**
+     * Smart Offload (v1.2+): синхронизирует медиа с ПК по HTTPS (Wi-Fi/VPN) и удаляет локальные
+     * `.video.vcm`, для которых на ПК подтверждён тот же SHA-256. Превью `.vct` остаётся,
+     * id заносится в реестр offloaded, чтобы последующие синхронизации не скачивали видео снова.
+     */
+    suspend fun smartOffloadToPc(
+        context: Context,
+        policy: SyncPolicy,
+        reach: TransportReachability,
+    ): SmartOffloadResult =
+        withContext(Dispatchers.IO) {
+            val identity = ClientIdentity.loadOrCreate(context)
+            var offloaded = 0
+            var skipped = 0
+            var attempted = false
+            val messages = ArrayList<String>()
+            for (peer in policy.effectivePeers()) {
+                if (!peer.syncMedia) continue
+                val chosen =
+                    when (val r = policy.selectTransport(peer, null, true, reach)) {
+                        is TransportResult.Chosen -> r.transport
+                        is TransportResult.Denied -> continue
+                    }
+                if (chosen != TransportKind.WIFI && chosen != TransportKind.MOBILE_VPN && chosen != TransportKind.USB_ADB) continue
+                val host =
+                    when (chosen) {
+                        TransportKind.WIFI -> peer.transports.lanHosts.firstOrNull() ?: continue
+                        TransportKind.MOBILE_VPN -> peer.transports.vpnHost ?: continue
+                        else -> "127.0.0.1"
+                    }
+                val port =
+                    when (chosen) {
+                        TransportKind.WIFI -> peer.transports.lanPort
+                        TransportKind.MOBILE_VPN -> peer.transports.vpnPort ?: 18443
+                        else -> 18443
+                    }
+                val client = SyncHttpClient("https://$host:$port", peer.certSha256, identity)
+                try {
+                    syncMediaHttps(client, context)
+                    val manifest = client.mediaManifest().associateBy { it.id }
+                    val dir = VaultRepository.mediaDir().apply { mkdirs() }
+                    val videos = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".video.vcm") }.orEmpty()
+                    var peerOffloaded = 0
+                    for (f in videos) {
+                        val id = f.name.removeSuffix(".video.vcm")
+                        val localSha = sha256Hex(f)
+                        val remote = manifest[id]
+                        if (SmartOffload.remoteMatches(localSha, remote?.sha256, remote?.deletedAt)) {
+                            if (f.delete()) {
+                                SmartOffload.markOffloaded(context, id)
+                                peerOffloaded++
+                                offloaded++
+                            }
+                        } else {
+                            skipped++
+                        }
+                    }
+                    attempted = true
+                    messages.add("${peer.deviceName}: offload $peerOffloaded, пропущено $skipped")
+                } catch (e: Exception) {
+                    messages.add("${peer.deviceName}: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+            if (!attempted) {
+                SmartOffloadResult(
+                    offloaded = 0,
+                    skipped = 0,
+                    message = "Smart Offload: нет доступного Wi-Fi/VPN HTTPS-узла с Медиа-сейфом (${messages.joinToString("; ")})",
+                )
+            } else {
+                SmartOffloadResult(
+                    offloaded,
+                    skipped,
+                    "Smart Offload: выгружено видео $offloaded, пропущено $skipped (${messages.joinToString("; ")})",
+                )
+            }
+        }
 
     // ===================== Публичный оркестратор =====================
 

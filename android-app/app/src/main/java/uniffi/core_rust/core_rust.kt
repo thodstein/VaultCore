@@ -745,6 +745,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_bt_responder_accept(
     ): Int
+    external fun uniffi_core_rust_checksum_func_entry_templates_json(
+    ): Int
     external fun uniffi_core_rust_checksum_func_media_clear_previews(
     ): Int
     external fun uniffi_core_rust_checksum_func_media_encrypt_bytes(
@@ -773,7 +775,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_shamir_split_2_of_3(
     ): Int
+    external fun uniffi_core_rust_checksum_func_share_once_create(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_share_once_open(
+    ): Int
     external fun uniffi_core_rust_checksum_func_totp_code(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_composite_component(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_decrypt_otp(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_hmac_apdu(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_parse_hmac_response(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_parse_otp(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_yubikey_select_apdu(
     ): Int
     external fun uniffi_core_rust_checksum_method_ffibtchannel_open(
     ): Int
@@ -964,6 +982,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_bt_responder_accept(`secretHex`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`expectedPeerFp`: RustBuffer.ByValue,`helloBytes`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_entry_templates_json(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_clear_previews(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Int
     external fun uniffi_core_rust_fn_func_media_encrypt_bytes(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -992,7 +1012,23 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_shamir_split_2_of_3(`secret`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_share_once_create(`secret`: RustBuffer.ByValue,`ttlSeconds`: Long,`nowUnix`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_share_once_open(`vaultDir`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,`nowUnix`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_totp_code(`otpauthUri`: RustBuffer.ByValue,`unixTime`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_composite_component(`hmacResponse`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_decrypt_otp(`otp`: RustBuffer.ByValue,`aesKeyHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_hmac_apdu(`challenge`: RustBuffer.ByValue,`slot`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_parse_hmac_response(`response`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_parse_otp(`otp`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_yubikey_select_apdu(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_core_rust_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1131,6 +1167,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_func_bt_responder_accept() and 0xFFFF) != 25655) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_func_entry_templates_json() and 0xFFFF) != 1274) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_func_media_clear_previews() and 0xFFFF) != 28805) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1173,7 +1212,31 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_core_rust_checksum_func_shamir_split_2_of_3() and 0xFFFF) != 58084) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_core_rust_checksum_func_share_once_create() and 0xFFFF) != 42020) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_share_once_open() and 0xFFFF) != 42181) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_core_rust_checksum_func_totp_code() and 0xFFFF) != 49479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_composite_component() and 0xFFFF) != 55810) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_decrypt_otp() and 0xFFFF) != 65317) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_hmac_apdu() and 0xFFFF) != 3247) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_parse_hmac_response() and 0xFFFF) != 49690) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_parse_otp() and 0xFFFF) != 37128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_yubikey_select_apdu() and 0xFFFF) != 59694) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_method_ffibtchannel_open() and 0xFFFF) != 45151) {
@@ -4156,6 +4219,20 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Список шаблонов документов РФ (JSON).
+         */
+    @Throws(FfiException::class) fun `entryTemplatesJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_entry_templates_json(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * Очистить кэш превью; возвращает число удалённых файлов.
          */
     @Throws(FfiException::class) fun `mediaClearPreviews`(`root`: kotlin.String, `masterKeyHex`: kotlin.String, `profile`: kotlin.String): kotlin.UInt {
@@ -4408,6 +4485,40 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     
 
         /**
+         * Создать одноразовый секрет Share Once (токен `vcso1.…`, TTL в секундах).
+         */
+    @Throws(FfiException::class) fun `shareOnceCreate`(`secret`: kotlin.String, `ttlSeconds`: kotlin.ULong, `nowUnix`: kotlin.ULong): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_share_once_create(
+    
+        
+        FfiConverterString.lower(`secret`),
+        FfiConverterULong.lower(`ttlSeconds`),
+        FfiConverterULong.lower(`nowUnix`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Открыть Share Once с фиксацией использования в журнале каталога хранилища.
+         */
+    @Throws(FfiException::class) fun `shareOnceOpen`(`vaultDir`: kotlin.String, `token`: kotlin.String, `nowUnix`: kotlin.ULong): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_share_once_open(
+    
+        
+        FfiConverterString.lower(`vaultDir`),
+        FfiConverterString.lower(`token`),
+        FfiConverterULong.lower(`nowUnix`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Текущий OTP-код из полей записи (без парсинга URI на стороне Kotlin).
          */
     @Throws(FfiException::class) fun `totpCode`(`otpauthUri`: kotlin.String, `unixTime`: kotlin.ULong): kotlin.String {
@@ -4418,6 +4529,96 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterString.lower(`otpauthUri`),
         FfiConverterULong.lower(`unixTime`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * SHA-256(ответ HMAC-SHA1) — компонент composite key для KDBX.
+         */
+    @Throws(FfiException::class) fun `yubikeyCompositeComponent`(`hmacResponse`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_composite_component(
+    
+        
+        FfiConverterByteArray.lower(`hmacResponse`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Расшифровать и проверить YubiKey OTP указанным AES-128 ключом (32 hex-символа).
+         */
+    @Throws(FfiException::class) fun `yubikeyDecryptOtp`(`otp`: kotlin.String, `aesKeyHex`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_decrypt_otp(
+    
+        
+        FfiConverterString.lower(`otp`),
+        FfiConverterString.lower(`aesKeyHex`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * APDU HMAC-SHA1 challenge-response (slot 1/2, challenge ≤ 64 байт).
+         */
+    @Throws(FfiException::class) fun `yubikeyHmacApdu`(`challenge`: kotlin.ByteArray, `slot`: kotlin.UByte): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_hmac_apdu(
+    
+        
+        FfiConverterByteArray.lower(`challenge`),
+        FfiConverterUByte.lower(`slot`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Ответ APDU YubiKey -> 20 байт HMAC-SHA1 (проверяет статус 0x9000).
+         */
+    @Throws(FfiException::class) fun `yubikeyParseHmacResponse`(`response`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_parse_hmac_response(
+    
+        
+        FfiConverterByteArray.lower(`response`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Разобрать YubiKey OTP без AES-ключа (public ID + валидация modhex).
+         */
+    @Throws(FfiException::class) fun `yubikeyParseOtp`(`otp`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_parse_otp(
+    
+        
+        FfiConverterString.lower(`otp`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * APDU SELECT приложения Yubico (для NFC IsoDep/PCSC).
+         */ fun `yubikeySelectApdu`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_yubikey_select_apdu(
+    
+        _status)
 }
     )
     }

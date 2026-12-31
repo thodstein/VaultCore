@@ -9,6 +9,7 @@ import type {
   AuditReport,
   BtServerInfo,
   EntryPayload,
+  EntryTemplate,
   EntryView,
   GroupView,
   ImportSummary,
@@ -133,6 +134,17 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("vc.theme") as Theme) || "dark");
   const [locked, setLocked] = useState(true);
   const [vaultPath, setVaultPath] = useState(() => localStorage.getItem("vc.path") || "vault.kdbx");
+  const [savedVaults, setSavedVaults] = useState<string[]>(() => {
+    try {
+      const list = JSON.parse(localStorage.getItem("vc.vaults") || "[]") as string[];
+      return Array.isArray(list) ? list.filter((x) => typeof x === "string" && x.trim()) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [faviconsEnabled, setFaviconsEnabled] = useState(() => localStorage.getItem("vc.favicons") !== "0");
+  const [favicons, setFavicons] = useState<Record<string, string>>({});
+  const faviconRequested = useRef<Set<string>>(new Set());
   const [password, setPassword] = useState("");
   const [info, setInfo] = useState<VaultInfo | null>(null);
   const [entries, setEntries] = useState<EntryView[]>([]);
@@ -233,10 +245,51 @@ export default function App() {
     setInfo(i);
   }, []);
 
+  const rememberVaultPath = useCallback((p: string) => {
+    const clean = p.trim();
+    if (!clean) return;
+    setSavedVaults((prev) => {
+      const next = prev.includes(clean) ? prev : [clean, ...prev].slice(0, 20);
+      localStorage.setItem("vc.vaults", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Favicons (прямой запрос к сайту из записи, локальный кэш в памяти).
+  useEffect(() => {
+    if (locked || !faviconsEnabled) return;
+    let disposed = false;
+    const hosts = new Map<string, string>();
+    for (const e of entries) {
+      if (!e.url || hosts.size >= 32) continue;
+      try {
+        const u = new URL(e.url);
+        if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+        if (!hosts.has(u.hostname)) hosts.set(u.hostname, e.url);
+      } catch {
+        /* не URL */
+      }
+    }
+    void (async () => {
+      for (const [host, url] of hosts) {
+        if (disposed) return;
+        if (faviconRequested.current.has(host)) continue;
+        faviconRequested.current.add(host);
+        const data = await api.fetchFavicon(url).catch(() => null);
+        if (disposed) return;
+        setFavicons((prev) => ({ ...prev, [host]: data || "" }));
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [entries, locked, faviconsEnabled]);
+
   const afterUnlock = useCallback(
     async (p: string, pw: string) => {
       setInfo(await api.vaultOpen(p, pw));
       localStorage.setItem("vc.path", p);
+      rememberVaultPath(p);
       setLocked(false);
       setPassword("");
       try {
@@ -247,7 +300,7 @@ export default function App() {
       await refresh();
       notify("Хранилище открыто");
     },
-    [notify, refresh],
+    [notify, refresh, rememberVaultPath],
   );
 
   const handleOpen = async () => {
@@ -304,6 +357,7 @@ export default function App() {
     setBusy(true);
     try {
       setInfo(await api.quickUnlock(vaultPath));
+      rememberVaultPath(vaultPath);
       setLocked(false);
       await refresh();
       notify("Быстрая разблокировка выполнена");
@@ -465,6 +519,21 @@ export default function App() {
               <p>Локальный менеджер паролей · KDBX 4.1 · Zero-Knowledge</p>
             </div>
           </div>
+          {savedVaults.length > 0 && (
+            <div className="row gap wrap" aria-label="Сохранённые хранилища (Multi-Vault)">
+              {savedVaults.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={vaultPath === p ? "chip active" : "chip"}
+                  title={p}
+                  onClick={() => setVaultPath(p)}
+                >
+                  {p.split(/[\\/]/).pop()}
+                </button>
+              ))}
+            </div>
+          )}
           <label>
             Файл базы
             <input value={vaultPath} onChange={(e) => setVaultPath(e.target.value)} placeholder="C:\VaultCore\vault.kdbx" />
@@ -618,7 +687,19 @@ export default function App() {
                     onChange={() => toggleSelect(e.uuid)}
                     aria-label="Выбрать запись"
                   />
-                  <span className="entry-icon">{e.favorite ? "★" : e.entry_type === "card" ? "▭" : e.entry_type === "wifi" ? "≈" : e.entry_type === "note" ? "✎" : "●"}</span>
+                  <span className="entry-icon">
+                    {(() => {
+                      let host = "";
+                      try {
+                        host = new URL(e.url).hostname;
+                      } catch {
+                        host = "";
+                      }
+                      const fav = host ? favicons[host] : "";
+                      if (fav) return <img src={fav} alt="" width={20} height={20} style={{ borderRadius: 4 }} />;
+                      return e.favorite ? "★" : e.entry_type === "card" ? "▭" : e.entry_type === "wifi" ? "≈" : e.entry_type === "note" ? "✎" : "●";
+                    })()}
+                  </span>
                   <div className="entry-main">
                     <div className="entry-title">{e.title || "(без названия)"}</div>
                     <div className="entry-sub">{entrySubtitle(e)}</div>
@@ -639,6 +720,11 @@ export default function App() {
                   onToggleFavorite={() => void toggleFavorite(selected)}
                   onEdit={() => setEditing({ uuid: selected.uuid, payload: payloadFromEntry(selected) })}
                   onDelete={() => void removeEntry(selected.uuid)}
+                  onChangePassword={async (newPass) => {
+                    await api.updateEntry(selected.uuid, { ...payloadFromEntry(selected), password: newPass });
+                    await refresh();
+                    notify("Новый пароль сохранён в запись");
+                  }}
                 />
               ) : (
                 <div className="empty">Выберите запись слева или создайте новую.</div>
@@ -668,6 +754,20 @@ export default function App() {
                   localStorage.setItem("vc.clipboard", String(n));
                 }}
                 quickAvailable={quickAvailable}
+                faviconsEnabled={faviconsEnabled}
+                setFaviconsEnabled={(v) => {
+                  setFaviconsEnabled(v);
+                  localStorage.setItem("vc.favicons", v ? "1" : "0");
+                }}
+                savedVaults={savedVaults}
+                onForgetVault={(p) => {
+                  setSavedVaults((prev) => {
+                    const next = prev.filter((x) => x !== p);
+                    localStorage.setItem("vc.vaults", JSON.stringify(next));
+                    return next;
+                  });
+                }}
+                notify={notify}
                 onEnableQuickUnlock={() => void enableQuickUnlock()}
                 onDisableQuickUnlock={async () => {
                   await api.quickUnlockDisable();
@@ -725,6 +825,7 @@ function EntryDetail(props: {
   onToggleFavorite: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onChangePassword: (newPass: string) => Promise<void>;
 }) {
   const { entry, totp, onCopy, onLargeType } = props;
   const [revealed, setRevealed] = useState(false);
@@ -734,6 +835,30 @@ function EntryDetail(props: {
   const [downloadDir, setDownloadDir] = useState("");
   const [attachStatus, setAttachStatus] = useState("");
   const [autoTypeStatus, setAutoTypeStatus] = useState("");
+  const [changeNewPass, setChangeNewPass] = useState("");
+  const [changeStatus, setChangeStatus] = useState("");
+  const changeUrl = entry.fields["VaultCore.ChangePasswordUrl"] || entry.url || "";
+
+  const startChangePassword = async () => {
+    try {
+      const res = await api.generatePassword(20, true, true, false);
+      setChangeNewPass(res.value);
+      setChangeStatus(`Сгенерирован новый пароль (${res.entropyBits.toFixed(0)} бит). Откройте страницу смены пароля, сохраните его и подтвердите смену на сайте.`);
+    } catch (e) {
+      setChangeStatus(`Ошибка генерации: ${String(e)}`);
+    }
+  };
+
+  const saveChangedPassword = async () => {
+    if (!changeNewPass) return;
+    try {
+      await props.onChangePassword(changeNewPass);
+      setChangeStatus("Новый пароль сохранён в запись VaultCore");
+      setChangeNewPass("");
+    } catch (e) {
+      setChangeStatus(`Ошибка сохранения: ${String(e)}`);
+    }
+  };
   const standard = new Set(["Title", "UserName", "Password", "URL", "Notes", "otp", "VaultCore.Type", "VaultCore.Pinned"]);
   const extraFields = Object.entries(entry.fields).filter(([k]) => !standard.has(k));
 
@@ -858,7 +983,45 @@ function EntryDetail(props: {
         </div>
       )}
       {entry.url && (
-        <FieldRow label="URL" value={entry.url} onCopy={() => onCopy("URL", entry.url)} />
+        <div>
+          <FieldRow label="URL" value={entry.url} onCopy={() => onCopy("URL", entry.url)} />
+          <div className="row gap wrap">
+            <button className="small" onClick={() => void api.openExternal(entry.url).catch((e) => setChangeStatus(String(e)))}>
+              Открыть сайт в браузере
+            </button>
+          </div>
+        </div>
+      )}
+      {entry.entry_type === "login" && (
+        <div className="field-row column">
+          <span className="field-label">Change-Password Helper</span>
+          <div className="row gap wrap">
+            <button className="small" onClick={() => void startChangePassword()}>
+              Сгенерировать новый пароль и открыть смену
+            </button>
+            {changeUrl && (
+              <button className="small" onClick={() => void api.openExternal(changeUrl).catch((e) => setChangeStatus(String(e)))}>
+                Открыть страницу смены пароля
+              </button>
+            )}
+          </div>
+          {changeNewPass && (
+            <>
+              <code className="field-value" style={{ color: passwordStrengthColor(changeNewPass) }}>
+                {changeNewPass}
+              </code>
+              <div className="row gap wrap">
+                <button className="small" onClick={() => onCopy("Новый пароль", changeNewPass)}>
+                  Копировать новый пароль
+                </button>
+                <button className="small primary" onClick={() => void saveChangedPassword()}>
+                  Сохранить новый пароль в запись
+                </button>
+              </div>
+            </>
+          )}
+          {changeStatus && <div className="hint">{changeStatus}</div>}
+        </div>
       )}
       {entry.otp && (
         <div className="field-row">
@@ -944,13 +1107,52 @@ function EntryEditor(props: {
   onSave: () => void;
 }) {
   const { payload, onChange } = props;
+  const [templates, setTemplates] = useState<EntryTemplate[]>([]);
+  useEffect(() => {
+    api.entryTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, []);
   const set = (patch: Partial<EntryPayload>) => onChange({ ...payload, ...patch });
   const hints = EXTRA_FIELD_HINTS[payload.entry_type] ?? [];
   const setExtra = (key: string, value: string) => set({ extra: { ...payload.extra, [key]: value } });
+  const applyTemplate = (id: string) => {
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    const extra: Record<string, string> = { ...payload.extra };
+    let title = payload.title;
+    for (const [k, v] of Object.entries(t.fields)) {
+      if (k === "Title") {
+        if (!title.trim()) title = v;
+      } else if (k === "VaultCore.Type") {
+        continue;
+      } else {
+        extra[k] = v;
+      }
+    }
+    onChange({
+      ...payload,
+      title,
+      entry_type: t.entry_type,
+      extra,
+      tags: Array.from(new Set([...payload.tags, ...t.tags])),
+    });
+  };
   return (
     <div className="modal-backdrop">
       <div className="modal">
         <h3>{props.uuid ? "Редактировать запись" : "Новая запись"}</h3>
+        {templates.length > 0 && (
+          <label>
+            Шаблон документа РФ / карточки
+            <select defaultValue="" onChange={(e) => { applyTemplate(e.target.value); e.currentTarget.value = ""; }}>
+              <option value="">— выбрать шаблон —</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title} — {t.description}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="form-grid">
           <label>
             Название
@@ -2229,6 +2431,24 @@ function DevicesPanel(props: { notify: (m: string) => void }) {
                 />{" "}
                 Синхронизировать Медиа-сейф
               </label>
+              <label>
+                Базы (имена через запятую; пусто = все)
+                <input
+                  value={p.sync_vaults.join(", ")}
+                  onChange={(e) => {
+                    const peers = [...registry.peers];
+                    peers[idx] = {
+                      ...p,
+                      sync_vaults: e.target.value
+                        .split(",")
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    };
+                    setRegistry({ ...registry, peers });
+                  }}
+                  placeholder="vault.kdbx, work.kdbx"
+                />
+              </label>
             </div>
           ))}
           {registry.peers.length === 0 && <div className="hint">Реестр пуст. Сопрягите устройство по QR (TTL 120 c) — запись появится здесь.</div>}
@@ -2255,6 +2475,7 @@ function DevicesPanel(props: { notify: (m: string) => void }) {
 // ===================== Настройки =====================
 
 function SettingsPanel(props: {
+  notify: (m: string) => void;
   theme: Theme;
   setTheme: (t: Theme) => void;
   autoLockMinutes: number;
@@ -2262,6 +2483,10 @@ function SettingsPanel(props: {
   clipboardSeconds: number;
   setClipboardSeconds: (n: number) => void;
   quickAvailable: boolean;
+  faviconsEnabled: boolean;
+  setFaviconsEnabled: (v: boolean) => void;
+  savedVaults: string[];
+  onForgetVault: (p: string) => void;
   onEnableQuickUnlock: () => void;
   onDisableQuickUnlock: () => void;
   info: VaultInfo | null;
@@ -2281,6 +2506,72 @@ function SettingsPanel(props: {
   const [combineInput, setCombineInput] = useState("");
   const [combineResult, setCombineResult] = useState("");
   const [screenshotPaused, setScreenshotPaused] = useState(false);
+  const [shareSecret, setShareSecret] = useState("");
+  const [shareTtl, setShareTtl] = useState(3600);
+  const [shareToken, setShareToken] = useState("");
+  const [shareTokenQr, setShareTokenQr] = useState("");
+  const [shareOpenToken, setShareOpenToken] = useState("");
+  const [shareOpenResult, setShareOpenResult] = useState("");
+  const [kitPath, setKitPath] = useState("");
+  const [kitRecovery, setKitRecovery] = useState("");
+  const [kitNotes, setKitNotes] = useState("");
+  const [kitStatus, setKitStatus] = useState("");
+  const [ykOtp, setYkOtp] = useState("");
+  const [ykKey, setYkKey] = useState("");
+  const [ykResult, setYkResult] = useState("");
+
+  const createShareOnce = async () => {
+    try {
+      const token = await api.shareOnceCreate(shareSecret, Math.max(10, Number(shareTtl) || 3600), Math.floor(Date.now() / 1000));
+      setShareToken(token);
+      setShareTokenQr(await QRCode.toDataURL(token, { width: 240, margin: 1 }));
+      setShareSecret("");
+    } catch (e) {
+      setShareOpenResult(`Ошибка Share Once: ${String(e)}`);
+    }
+  };
+
+  const openShareOnce = async () => {
+    try {
+      const secret = await api.shareOnceOpen(shareOpenToken.trim(), Math.floor(Date.now() / 1000));
+      setShareOpenResult(`Секрет: ${secret}`);
+      setShareOpenToken("");
+    } catch (e) {
+      setShareOpenResult(`Ошибка открытия: ${String(e)}`);
+    }
+  };
+
+  const buildEmergencyKit = async () => {
+    try {
+      const dest = kitPath.trim();
+      if (!dest) {
+        setKitStatus("Укажите путь для PDF, например C:\\Users\\me\\Documents\\VaultCore-EmergencyKit.pdf");
+        return;
+      }
+      const shares = kitRecovery.trim() ? await api.shamirSplit(kitRecovery.trim()) : [];
+      const out = await api.exportEmergencyKit(dest, shares, kitNotes);
+      setKitStatus(`Emergency Kit PDF создан: ${out}${shares.length ? " (включены 3 доли Шамира)" : ""}`);
+      setKitRecovery("");
+    } catch (e) {
+      setKitStatus(`Ошибка Emergency Kit: ${String(e)}`);
+    }
+  };
+
+  const parseYubikey = async () => {
+    try {
+      setYkResult(JSON.stringify(await api.yubikeyParse(ykOtp.trim()), null, 2));
+    } catch (e) {
+      setYkResult(`Ошибка YubiKey: ${String(e)}`);
+    }
+  };
+
+  const decryptYubikey = async () => {
+    try {
+      setYkResult(JSON.stringify(await api.yubikeyDecrypt(ykOtp.trim(), ykKey.trim()), null, 2));
+    } catch (e) {
+      setYkResult(`Ошибка YubiKey: ${String(e)}`);
+    }
+  };
 
   const checkUpdates = async () => {
     setUpdateBusy(true);
@@ -2487,6 +2778,92 @@ function SettingsPanel(props: {
       <div className="row gap wrap">
         <button onClick={pauseForScreenshot}>{screenshotPaused ? "Пауза скриншота активна (30 с)" : "Пауза скриншота 30 с"}</button>
       </div>
+      <h3>Share Once (одноразовый секрет)</h3>
+      <p className="hint">
+        Секрет шифруется XChaCha20-Poly1305 случайным ключом внутри токена; получатель может открыть токен один раз (журнал использованных id в
+        каталоге хранилища), срок действия ограничен TTL.
+      </p>
+      <div className="row gap wrap">
+        <input className="grow" value={shareSecret} onChange={(e) => setShareSecret(e.target.value)} placeholder="Секрет для одноразовой передачи" />
+        <label>
+          TTL, сек
+          <input type="number" min={10} value={shareTtl} onChange={(e) => setShareTtl(Number(e.target.value))} style={{ width: 100 }} />
+        </label>
+        <button disabled={!shareSecret} onClick={() => void createShareOnce()}>
+          Создать Share Once
+        </button>
+      </div>
+      {shareToken && (
+        <>
+          <div className="row gap wrap">
+            {shareTokenQr && <img src={shareTokenQr} alt="QR Share Once" width={180} height={180} />}
+            <div className="hint" style={{ wordBreak: "break-all", flex: 1 }}>
+              <code>{shareToken}</code>
+              <div className="row gap">
+                <button className="small" onClick={() => { navigator.clipboard?.writeText(shareToken).catch(() => undefined); props.notify("Токен скопирован"); }}>
+                  Копировать токен
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+      <div className="row gap wrap">
+        <input className="grow" value={shareOpenToken} onChange={(e) => setShareOpenToken(e.target.value)} placeholder="Вставьте токен vcso1.… для однократного открытия" />
+        <button disabled={!shareOpenToken.trim()} onClick={() => void openShareOnce()}>
+          Открыть Share Once
+        </button>
+      </div>
+      {shareOpenResult && <div className="hint">{shareOpenResult}</div>}
+
+      <h3>Emergency Kit PDF</h3>
+      <p className="hint">
+        Создаёт PDF-инструкцию восстановления доступа с параметрами KDBX и (опционально) 3 долями Шамира 2-из-3. Файл создаётся локально (шрифты
+        Windows), без передачи данных в сеть.
+      </p>
+      <div className="row gap wrap">
+        <input className="grow" value={kitPath} onChange={(e) => setKitPath(e.target.value)} placeholder="C:\\Users\\me\\Documents\\VaultCore-EmergencyKit.pdf" />
+        <input value={kitRecovery} onChange={(e) => setKitRecovery(e.target.value)} type="password" placeholder="Секрет восстановления (опционально, для долей Шамира)" />
+        <input value={kitNotes} onChange={(e) => setKitNotes(e.target.value)} placeholder="Заметки владельца (опционально)" />
+        <button onClick={() => void buildEmergencyKit()}>Создать Emergency Kit PDF</button>
+      </div>
+      {kitStatus && <div className="hint">{kitStatus}</div>}
+
+      <h3>NFC / YubiKey OTP и HMAC-SHA1</h3>
+      <p className="hint">
+        Проверка YubiKey OTP (44 modhex-символа, в т.ч. считанного через NFC) с AES-128-ECB расшифровкой и CRC-16. Для аппаратного HMAC-SHA1
+        challenge-response нужен физический YubiKey; доступна проверка HMAC-SHA1 по известному секрету через CLI/FFI.
+      </p>
+      <div className="row gap wrap">
+        <input className="grow" value={ykOtp} onChange={(e) => setYkOtp(e.target.value)} placeholder="YubiKey OTP (44 modhex-символа)" />
+        <input value={ykKey} onChange={(e) => setYkKey(e.target.value)} placeholder="AES-128 ключ (32 hex, опционально)" />
+        <button disabled={!ykOtp.trim()} onClick={() => void parseYubikey()}>
+          Разобрать OTP
+        </button>
+        <button disabled={!ykOtp.trim() || ykKey.trim().length !== 32} onClick={() => void decryptYubikey()}>
+          Расшифровать и проверить
+        </button>
+      </div>
+      {ykResult && <pre className="notes" style={{ maxHeight: 180 }}>{ykResult}</pre>}
+
+      <h3>Multi-Vault и фавиконки</h3>
+      <label className="checkbox">
+        <input type="checkbox" checked={props.faviconsEnabled} onChange={(e) => props.setFaviconsEnabled(e.target.checked)} /> Загружать фавиконки
+        сайтов напрямую из домена записи (локальный кэш в памяти, без сторонних сервисов)
+      </label>
+      {props.savedVaults.length > 0 && (
+        <div className="row gap wrap">
+          {props.savedVaults.map((p) => (
+            <span key={p} className="pill" title={p}>
+              {p.split(/[\\/]/).pop()}{" "}
+              <button className="small" onClick={() => props.onForgetVault(p)} title="Убрать из списка быстрых хранилищ">
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
       <h3>О хранилище</h3>
       {props.info && (
         <>

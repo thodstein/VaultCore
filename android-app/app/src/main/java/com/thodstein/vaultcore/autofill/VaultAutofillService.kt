@@ -1,4 +1,6 @@
 package com.thodstein.vaultcore.autofill
+import com.thodstein.vaultcore.otp.OtpCodeStore
+
 
 import android.app.assist.AssistStructure
 import android.app.slice.Slice
@@ -34,25 +36,24 @@ class VaultAutofillService : AutofillService() {
         callback: FillCallback,
     ) {
         val structure = request.fillContexts.lastOrNull()?.structure
-        if (structure == null || VaultRepository.entries.value.isEmpty()) {
+        if (structure == null) {
             callback.onSuccess(null)
             return
         }
         val fields = parseStructure(structure)
-        if (fields.passwordId == null) {
+        if (fields.passwordId == null && fields.otpId == null) {
             callback.onSuccess(null)
             return
         }
+        val appPackage = runCatching { structure.activityComponent?.packageName }.getOrNull()
+        val associatedUuid = AppAssociations.forPackage(this, appPackage)
         val pageDomain = fields.webDomain?.let { DomainUtils.registrableDomain(it) }.orEmpty()
-        val entries =
+        val baseEntries =
             VaultRepository.entries.value
                 .filter { it.entryType == "login" || it.entryType.isEmpty() }
                 .filter { e -> pageDomain.isEmpty() || e.url.isBlank() || DomainUtils.domainMatches(e.url, "https://$pageDomain") }
-                .take(8)
-        if (entries.isEmpty()) {
-            callback.onSuccess(null)
-            return
-        }
+        val orderedUuids = AppAssociations.prioritizeUuids(baseEntries.map { it.uuid }, associatedUuid)
+        val entries = orderedUuids.mapNotNull { id -> baseEntries.firstOrNull { it.uuid == id } }.take(8)
         val inlineRequest: InlineSuggestionsRequest? =
             if (Build.VERSION.SDK_INT >= 30) {
                 runCatching { request.inlineSuggestionsRequest }.getOrNull()
@@ -60,6 +61,30 @@ class VaultAutofillService : AutofillService() {
                 null
             }
         val response = FillResponse.Builder()
+        var anyDataset = false
+        // OTP из перехваченных SMS/Push (свежий код ≤ 2 минут).
+        if (fields.otpId != null) {
+            val recentOtp = OtpCodeStore.recent(this)
+            if (recentOtp != null) {
+                val label = "Код из ${if (recentOtp.source.startsWith("sms")) "SMS" else "Push"}: ${recentOtp.code}"
+                val presentation =
+                    RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+                        setTextViewText(android.R.id.text1, label)
+                    }
+                val inline =
+                    if (Build.VERSION.SDK_INT >= 30 && inlineRequest != null) {
+                        buildInlinePresentation(inlineRequest, label, 900)
+                    } else {
+                        null
+                    }
+                val builder = Dataset.Builder(presentation)
+                fields.otpId?.let {
+                    setField(builder, it, AutofillValue.forText(recentOtp.code), presentation, inline)
+                }
+                response.addDataset(builder.build())
+                anyDataset = true
+            }
+        }
         var entryIndex = 0
         for (e in entries) {
             val label = "${e.title} · ${e.username.ifBlank { "(без логина)" }}"
@@ -76,8 +101,9 @@ class VaultAutofillService : AutofillService() {
             val dataset = buildDataset(e, fields, presentation, inline)
             response.addDataset(dataset)
             entryIndex++
+            anyDataset = true
         }
-        callback.onSuccess(response.build())
+        callback.onSuccess(if (anyDataset) response.build() else null)
     }
 
     @android.annotation.TargetApi(30)

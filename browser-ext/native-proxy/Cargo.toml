@@ -1,6 +1,6 @@
 [package]
 name = "vaultcore-proxy"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "VaultCore Native Messaging proxy (keepassxc-browser style: X25519 + XSalsa20-Poly1305)"
 license = "GPL-3.0-or-later"

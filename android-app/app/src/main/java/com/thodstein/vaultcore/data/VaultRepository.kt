@@ -15,6 +15,7 @@ import uniffi.core_rust.FfiMediaWriter
 import uniffi.core_rust.FfiMergeStats
 import uniffi.core_rust.FfiVaultInfo
 import uniffi.core_rust.VaultCoreEngine
+import uniffi.core_rust.entryTemplatesJson
 import uniffi.core_rust.mediaClearPreviews
 import uniffi.core_rust.mediaEncryptBytes
 import uniffi.core_rust.mediaEncryptFile
@@ -27,7 +28,15 @@ import uniffi.core_rust.mediaRemove
 import uniffi.core_rust.mediaSetLabels
 import uniffi.core_rust.mediaStorageStatsJson
 import uniffi.core_rust.shamirSplit2Of3
+import uniffi.core_rust.shareOnceCreate
+import uniffi.core_rust.shareOnceOpen
 import uniffi.core_rust.totpCode
+import uniffi.core_rust.yubikeyCompositeComponent as rustYubikeyComposite
+import uniffi.core_rust.yubikeyDecryptOtp as rustYubikeyDecrypt
+import uniffi.core_rust.yubikeyHmacApdu as rustYubikeyHmacApdu
+import uniffi.core_rust.yubikeyParseHmacResponse as rustYubikeyParseHmac
+import uniffi.core_rust.yubikeyParseOtp as rustYubikeyParse
+import uniffi.core_rust.yubikeySelectApdu as rustYubikeySelectApdu
 import java.io.File
 import java.security.SecureRandom
 import uniffi.core_rust.mediaWriterStart as rustMediaWriterStart
@@ -444,6 +453,66 @@ object VaultRepository {
 
     fun shamirCombine(shares: List<String>): Result<String> = runCatching { rustShamirCombine(shares) }
 
+    /** Multi-Vault: список сохранённых путей баз для быстрого переключения. */
+    fun savedVaultPaths(context: Context): List<String> {
+        init(context)
+        return prefs?.getStringSet("vault_paths", emptySet())?.toList()?.sorted() ?: emptyList()
+    }
+
+    fun rememberVaultPath(
+        context: Context,
+        path: String,
+    ) {
+        val clean = path.trim()
+        if (clean.isEmpty()) return
+        init(context)
+        val set = (prefs?.getStringSet("vault_paths", emptySet()) ?: emptySet()).toMutableSet()
+        set.add(clean)
+        while (set.size > 20) set.remove(set.first())
+        prefs?.edit()?.putStringSet("vault_paths", set)?.apply()
+    }
+
+    fun forgetVaultPath(
+        context: Context,
+        path: String,
+    ) {
+        init(context)
+        val set = (prefs?.getStringSet("vault_paths", emptySet()) ?: emptySet()).toMutableSet()
+        set.remove(path)
+        prefs?.edit()?.putStringSet("vault_paths", set)?.apply()
+    }
+
+    fun templatesJson(): Result<String> = runCatching { entryTemplatesJson() }
+
+    fun shareOnceCreateToken(
+        secret: String,
+        ttlSeconds: Long,
+        nowUnix: Long,
+    ): Result<String> = runCatching { shareOnceCreate(secret, ttlSeconds.toULong(), nowUnix.toULong()) }
+
+    fun shareOnceOpenToken(
+        context: Context,
+        token: String,
+        nowUnix: Long,
+    ): Result<String> = runCatching { shareOnceOpen(vaultDir(), token, nowUnix.toULong()) }
+
+    fun yubikeyParse(otp: String): Result<String> = runCatching { rustYubikeyParse(otp) }
+
+    fun yubikeyDecrypt(
+        otp: String,
+        aesKeyHex: String,
+    ): Result<String> = runCatching { rustYubikeyDecrypt(otp, aesKeyHex) }
+
+    fun yubikeySelectApdu(): ByteArray = rustYubikeySelectApdu()
+
+    fun yubikeyHmacApdu(challenge: ByteArray, slot: Int): Result<ByteArray> =
+        runCatching { rustYubikeyHmacApdu(challenge, slot.toUByte()) }
+
+    fun yubikeyParseHmacResponse(response: ByteArray): Result<ByteArray> =
+        runCatching { rustYubikeyParseHmac(response) }
+
+    fun yubikeyCompositeComponent(hmacResponse: ByteArray): Result<String> =
+        runCatching { rustYubikeyComposite(hmacResponse) }
     suspend fun mediaStorageStats(context: Context): String =
         withContext(Dispatchers.IO) {
             runCatching { mediaStorageStatsJson(vaultDir(), mediaMasterKeyHex(context), mediaProfile()) }

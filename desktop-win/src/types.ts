@@ -106,6 +106,27 @@ export interface ScreenCapture {
   png_base64: string;
 }
 
+export interface EntryTemplate {
+  id: string;
+  title: string;
+  description: string;
+  entry_type: string;
+  fields: Record<string, string>;
+  tags: string[];
+}
+
+export interface YubikeyOtpInfo {
+  public_id: string;
+  modhex_valid: boolean;
+  decrypted: boolean;
+  private_id: string | null;
+  use_counter: number | null;
+  timestamp: number | null;
+  session_counter: number | null;
+  random_number: number | null;
+  crc_ok: boolean;
+}
+
 export interface StorageStats {
   vault_dir: string;
   is_decoy: boolean;

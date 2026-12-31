@@ -32,10 +32,23 @@
     <!-- Draw-Over оверлей автозаполнения (эшелон 3) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Перехват SMS OTP (v1.2+) -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- NFC / YubiKey OTP (v1.2+) -->
+    <uses-permission android:name="android.permission.NFC" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+
+    <!-- Видимость установленных приложений для App Association Manager -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -152,6 +165,32 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- SMS OTP: приём и разбор кодов (v1.2+) -->
+        <receiver
+            android:name=".otp.OtpSmsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Push OTP: чтение кодов из уведомлений (v1.2+) -->
+        <service
+            android:name=".otp.OtpNotificationListener"
+            android:exported="true"
+            android:label="VaultCore OTP"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- NFC / YubiKey OTP reader (v1.2+) -->
+        <activity
+            android:name=".nfc.NfcOtpActivity"
+            android:exported="false"
+            android:label="VaultCore NFC" />
 
         <!-- FileProvider для APK-обновлений и экспорта медиа -->
         <provider
