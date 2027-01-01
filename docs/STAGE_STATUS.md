@@ -1,6 +1,6 @@
 # VaultCore — статус этапов 0–6 (итоговый отчёт)
 
-Дата: 2026-12-30. Репозиторий: https://github.com/thodstein/VaultCore (публичный).
+Дата: 2027-01-01. Репозиторий: https://github.com/thodstein/VaultCore (публичный).
 
 ## Этап 0 — подготовка, репозиторий, окружение
 
@@ -137,6 +137,8 @@
 | Анализ доноров                           | ✅            | `docs/DONORS_ANALYSIS.md` — 16 доноров, конкретные файлы/паттерны, что применено и ограничения.                                                                                                                                                                                                                                                                                 |
 | Проверки v1.2                            | ✅            | core: 94 unit + 9 integration, clippy/fmt; desktop: 21 тест, clippy/fmt, tsgo/eslint/vite; Android: 36 unit-тестов, lintDebug, assembleRelease, cargo-ndk 3 ABI; Go/browser-ext без регрессий.                                                                                                                                                                                  |
 
+| Релиз v1.2.0 (тег `v1.2.0`, коммит `7eff32e`) | ✅ | Release run [53059077907](https://github.com/thodstein/VaultCore/actions/runs/53059077907) success: https://github.com/thodstein/VaultCore/releases/tag/v1.2.0 — APK 189 842 385 Б (SHA-256 `00293f3c…`), MSI 26 157 056 Б (`933964a6…`), NSIS setup 21 665 356 Б (`c821caae…`) + `.sig`, ZIP 28 317 Б, `SHA256SUMS.txt`, `latest.json` version `1.2.0`; CI run [53058102598](https://github.com/thodstein/VaultCore/actions/runs/53058102598) success (все 6 job'ов). |
+
 ## Итоговая сводка
 
 - **Полностью реализовано и проверено локально:** Этап 0; Этап 1 (ядро 81 unit + 9 integration тестов, clippy/fmt, NDK 3 ABI, UniFFI);
@@ -160,8 +162,8 @@
   Assuan-агента нет); (8) NFC/YubiKey APDU HMAC-SHA1 протокол реализован и покрыт unit-тестами, но физический YubiKey в CI недоступен;
   (9) реестр Smart Offload хранится в приватном SharedPreferences (только случайные UUID, не содержимое), журнал Share Once — SHA-256 id;
   (10) `ocrs` в Windows-резерве распознаёт латиницу (модели обучены только на латинице), кириллица — через `Windows.Media.Ocr`/PP-OCRv4.
-- **Релиз v1.1.0:** [v1.1.0](https://github.com/thodstein/VaultCore/releases/tag/v1.1.0) опубликован workflow `release.yml` (run `52588938042`, успешно) из коммита `c807c4d`: подписанные Android APK, Windows MSI/NSIS + updater `.sig`, MV3-расширение, `SHA256SUMS.txt`, `latest.json` с версией `1.1.0`; CI run `52586880355` на `c807c4d` success.
-- **Предыдущий релиз:** [v1.0.0](https://github.com/thodstein/VaultCore/releases/tag/v1.0.0) (run `52362843550`) — историческая точка MVP.
+- **Релиз v1.2.0:** [v1.2.0](https://github.com/thodstein/VaultCore/releases/tag/v1.2.0) опубликован workflow `release.yml` (run `53059077907`, успешно) из коммита `7eff32e`: подписанные Android APK, Windows MSI/NSIS + updater `.sig`, MV3-расширение, `SHA256SUMS.txt`, `latest.json` с версией `1.2.0`; CI run `53058102598` на `7eff32e` success.
+- **Предыдущие релизы:** [v1.1.0](https://github.com/thodstein/VaultCore/releases/tag/v1.1.0) (run `52588938042`), [v1.0.0](https://github.com/thodstein/VaultCore/releases/tag/v1.0.0) (run `52362843550`).
 - **Секреты:** в репозитории отсутствуют; ключи подписи созданы `scripts/setup-release-keys.ps1` и загружены в GitHub Secrets (6 шт.),
   `tauri.conf.json` содержит публичный ключ Tauri Updater от этой пары; бэкап ключей — в `%USERPROFILE%\VaultCore_Release_Secrets_BACKUP`
   (вне Git).

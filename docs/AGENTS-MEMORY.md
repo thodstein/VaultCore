@@ -100,3 +100,8 @@
 - [desktop] Tauri commands: `share_once_*`, `entry_templates`, `yubikey_*`, `open_external`, `export_emergency_kit` (genpdf + Arial), `fetch_favicon` (https only, IP/localhost blocked, 256КБ, magic bytes, cache). UI: Multi-Vault chips, шаблоны в EntryEditor, Change-Password Helper, Share Once, Emergency Kit PDF, YubiKey, фавиконки, sync_vaults на устройство.
 - [android] Multi-Vault savedVaultPaths, SmartOffload + `SyncEngine.smartOffloadToPc`, BackgroundSync интервал 15..720 мин, EmergencyKit PdfDocument + QR долей, OtpParser/Store/SmsReceiver/NotificationListener, AppAssociations с SHA-256 подписи, FaviconLoader, NfcOtpActivity (NDEF + IsoDep APDU HMAC-SHA1), Change-Password Helper, шаблоны. Тесты: 36.
 - [process] `edit` может терять ранее добавленные импорты при серии правок файла; после массовых правок проверять `^import` одним проходом. PowerShell `-replace '^(package ...)'` без `\n` склеивает package и import — проверять первые строки.
+
+## release v1.2.0 (2027-01-01)
+
+- [release] Тег `v1.2.0` (commit 7eff32e) прошёл `release.yml` (run 53059077907): APK 189 842 385 Б (sha256 00293f3c…), MSI 26 157 056 Б (933964a6…), NSIS 21 665 356 Б (c821caae…), ZIP 28 317 Б, latest.json version `1.2.0`; CI 53058102598 на 7eff32e success.
+- [local] Остаются задокументированные блокеры v1.2: iroh-клиент на Android (нативная сборка под 3 ABI) и SSH/GPG-агент; NFC/YubiKey APDU HMAC-SHA1 протокол покрыт unit-тестами без физического ключа.
