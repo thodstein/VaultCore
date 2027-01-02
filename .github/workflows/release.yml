@@ -120,6 +120,9 @@ jobs:
             --platform 29 \
             -o ../android-app/app/src/main/jniLibs \
             build --release
+          # iroh собирает собственные cdylib; в APK нужен только libcore_rust.so.
+          find ../android-app/app/src/main/jniLibs -name '*.so' ! -name 'libcore_rust.so' -delete
+          ls -la ../android-app/app/src/main/jniLibs/*/libcore_rust.so
 
       - name: Decode permanent Android Release Keystore
         shell: bash
