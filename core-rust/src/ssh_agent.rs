@@ -364,7 +364,9 @@ pub fn serve_unix_socket(
                 Ok((stream, _)) => {
                     let keys = keys_provider();
                     if let Ok(reader) = stream.try_clone() {
-                        let _ = process_agent_stream(reader, stream, &keys);
+                        std::thread::spawn(move || {
+                            let _ = process_agent_stream(reader, stream, &keys);
+                        });
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -581,6 +583,7 @@ mod tests {
         let mut r = WireReader::new(&resp[1..]);
         assert_eq!(r.u32().unwrap(), 1);
         assert_eq!(r.string().unwrap(), blob.as_slice());
+        drop(stream);
         stop.store(true, Ordering::SeqCst);
         let _ = handle.join();
     }

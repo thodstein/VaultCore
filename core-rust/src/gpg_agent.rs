@@ -732,11 +732,13 @@ pub fn serve_unix_socket(
             match listener.accept() {
                 Ok((stream, _)) => {
                     let keys = keys_provider();
-                    let writer = match stream.try_clone() {
-                        Ok(w) => w,
-                        Err(_) => continue,
+                    let Ok(writer) = stream.try_clone() else {
+                        continue;
                     };
-                    let _ = process_assuan_stream(std::io::BufReader::new(stream), writer, &keys);
+                    std::thread::spawn(move || {
+                        let _ =
+                            process_assuan_stream(std::io::BufReader::new(stream), writer, &keys);
+                    });
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     std::thread::sleep(std::time::Duration::from_millis(50));
