@@ -37,7 +37,7 @@ CTC greedy decode -> выбор лучшего результата -> сорт�
   369a82c6c8c479784a5d726448b83b1eafb5fef0a4129a5eaa3929625ddcd132  ppocr_keys_cyrillic.txt
   8e6d4e3629788c35c31f7e530287d6147b549bb7a265bd6708bb281134429e2c  ppocr_keys_latin.txt
 
-Как получить/проверить модели (Python НЕ используется — только PowerShell + готовые ONNX):
+Как получить/проверить модели (PowerShell + готовые ONNX):
   powershell -ExecutionPolicy Bypass -File .\scripts\fetch-ocr-models.ps1
 Скрипт скачивает файлы из указанных источников, проверяет SHA-256 и пропускает уже совпадающие.
 После этого пересоберите APK:

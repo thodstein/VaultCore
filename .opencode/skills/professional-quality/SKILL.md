@@ -15,7 +15,7 @@ description: Definition of Done и quality gates для VaultCore - доказа
 4. Ошибки не проглатываются: `Result` → пользователю понятное сообщение; никаких `unwrap()` на входных данных.
 5. Безопасность по умолчанию: секреты только в `Zeroizing`, экраны защищены (`FLAG_SECURE`/`WDA_EXCLUDEFROMCAPTURE`),
    буфер обмена очищается, телеметрии и сети без явного действия нет.
-6. Нет Python (policy-guard), нет секретов в git, нет `.kdbx` вне `tests/fixtures/`.
+6. Нет секретов в git (policy-guard), нет `.kdbx` вне `tests/fixtures/`; Python разрешён для служебных скриптов и инструментов.
 7. Diff просмотрен: нет отладочных print, закомментированного кода, TODO вместо реализации.
 
 ## Гейты

@@ -18,12 +18,12 @@
    - android-app/
    - browser-ext/
    - browser-importer/
-   - scripts/ (строго Bash / PowerShell, 0 Python)
-   - .github/workflows/ (УЖЕ ГОТОВЫ `ci.yml` и `release.yml` в этом комплекте — оставь их в репозитории, не добавляй Python и используй 6 секретов из RELEASING_SECRETS.md)
+   - scripts/ (Bash / PowerShell / Python)
+   - .github/workflows/ (УЖЕ ГОТОВЫ `ci.yml` и `release.yml` в этом комплекте — оставь их в репозитории и используй 6 секретов из RELEASING_SECRETS.md)
 4. Создай тестовый генератор (на Rust) для создания тестовой базы `test_vault.kdbx` в `tests/fixtures/` (10 фейковых записей: логины, TOTP, карта, документ РФ, Wi-Fi, заметка).
 
 КРИТЕРИИ ПРИЕМКИ (DoD):
-- В репозитории 0 строк Python и 0 секретов.
+- В репозитории 0 секретов и зелёный `policy-guard`.
 - Публичный репозиторий создан на GitHub, первый коммит запушен, `.github/workflows/ci.yml` отработал зелено (`policy-guard` PASSED).
 ```
 

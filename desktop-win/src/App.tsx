@@ -1385,13 +1385,33 @@ function AuditPanel(props: { entries: EntryView[] }) {
           )}
           <AuditList title="Слабые пароли" items={report.weak.map((f) => ({ ...f, reason: f.reason }))} />
           <AuditList title="Устаревшие (> 1 года)" items={report.old} />
+          <AuditList title="Истёк срок действия" items={report.expired} />
           <h3>Повторно используемые пароли: {report.reused.length}</h3>
           {report.reused.map((r) => (
             <div key={r.fingerprint} className="audit-row">
               <strong>{r.count}×</strong> {r.entries.join(", ")} <span className="hint">({r.fingerprint})</span>
             </div>
           ))}
-          {report.weak.length === 0 && report.reused.length === 0 && report.old.length === 0 && <div className="empty">Проблем не найдено 🎉</div>}
+          <h3>Здоровье записей (0–100): {report.health.length}</h3>
+          {report.health
+            .filter((h) => h.score < 100 || h.details.length > 0)
+            .map((h) => (
+              <div key={h.uuid} className="audit-row">
+                <strong>{h.title || h.uuid}</strong> — {h.score}/100
+                {h.details.length > 0 ? ` · ${h.details.join("; ")}` : ""}
+              </div>
+            ))}
+          <h3>Дубликаты (логин + пароль): {report.duplicates.length}</h3>
+          {report.duplicates.map((d) => (
+            <div key={d.key} className="audit-row">
+              <strong>{d.entries.length}×</strong> {d.entries.join(", ")} <span className="hint">{d.reason}</span>
+            </div>
+          ))}
+          {report.weak.length === 0 &&
+            report.reused.length === 0 &&
+            report.old.length === 0 &&
+            report.expired.length === 0 &&
+            report.duplicates.length === 0 && <div className="empty">Проблем не найдено 🎉</div>}
         </>
       )}
     </div>
@@ -2519,6 +2539,41 @@ function SettingsPanel(props: {
   const [ykOtp, setYkOtp] = useState("");
   const [ykKey, setYkKey] = useState("");
   const [ykResult, setYkResult] = useState("");
+  const [agents, setAgents] = useState<Awaited<ReturnType<typeof api.agentsStatus>> | null>(null);
+  const [agentsMsg, setAgentsMsg] = useState("");
+
+  useEffect(() => {
+    api
+      .agentsStatus()
+      .then(setAgents)
+      .catch((e) => setAgentsMsg(`Ошибка статуса агентов: ${String(e)}`));
+  }, []);
+
+  const refreshAgents = async () => {
+    try {
+      setAgents(await api.agentsStatus());
+    } catch (e) {
+      setAgentsMsg(`Ошибка статуса агентов: ${String(e)}`);
+    }
+  };
+
+  const startAgents = async () => {
+    try {
+      setAgents(await api.agentsStart());
+      setAgentsMsg("Агенты запущены");
+    } catch (e) {
+      setAgentsMsg(`Ошибка запуска агентов: ${String(e)}`);
+    }
+  };
+
+  const stopAgents = async () => {
+    try {
+      setAgents(await api.agentsStop());
+      setAgentsMsg("Агенты остановлены");
+    } catch (e) {
+      setAgentsMsg(`Ошибка остановки агентов: ${String(e)}`);
+    }
+  };
 
   const createShareOnce = async () => {
     try {
@@ -2845,6 +2900,39 @@ function SettingsPanel(props: {
         </button>
       </div>
       {ykResult && <pre className="notes" style={{ maxHeight: 180 }}>{ykResult}</pre>}
+
+      <h3>Локальные SSH- и GPG-агенты</h3>
+      <p className="hint">
+        SSH-агент слушает named pipe (по умолчанию \\.\pipe\openssh-ssh-agent, при занятости — \\.\pipe\vaultcore-ssh-agent) и отдаёт ключи из
+        записей ssh_key. GPG-агент отвечает по Assuan на \\.\pipe\vaultcore-gpg-agent (RSA/Ed25519, PKSIGN/PKDECRYPT, keygrip как в libgcrypt).
+        Ключи читаются из открытого хранилища; после блокировки агенты ключей не видят.
+      </p>
+      <div className="row gap wrap">
+        <button onClick={() => void startAgents()} disabled={agents?.running}>
+          Запустить агентов
+        </button>
+        <button onClick={() => void stopAgents()} disabled={!agents?.running}>
+          Остановить агентов
+        </button>
+        <button onClick={() => void refreshAgents()}>Обновить статус</button>
+        {agents && <span className="pill">{agents.running ? "работают" : "остановлены"}</span>}
+      </div>
+      {agents?.sshPipe && <div className="hint">SSH pipe: {agents.sshPipe}</div>}
+      {agents?.gpgPipe && <div className="hint">GPG pipe: {agents.gpgPipe}</div>}
+      {agents && (
+        <div className="hint">
+          SSH-ключей: {agents.sshKeys.length}
+          {agents.sshKeys.length > 0
+            ? ` (${agents.sshKeys.map((k) => `${k.comment || "без имени"} · ${k.algorithm} · ${k.detail}`).join("; ")})`
+            : ""}
+          <br />
+          GPG-ключей: {agents.gpgKeys.length}
+          {agents.gpgKeys.length > 0
+            ? ` (${agents.gpgKeys.map((k) => `${k.comment || "без имени"} · ${k.algorithm} · ${k.detail}`).join("; ")})`
+            : ""}
+        </div>
+      )}
+      {agentsMsg && <div className="hint">{agentsMsg}</div>}
 
       <h3>Multi-Vault и фавиконки</h3>
       <label className="checkbox">

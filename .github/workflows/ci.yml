@@ -19,23 +19,11 @@ env:
 
 jobs:
   policy-guard:
-    name: Policy Guard (Zero Python & Zero Secrets)
+    name: Policy Guard (Zero Secrets)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Enforce ZERO Python policy
-        shell: bash
-        run: |
-          set -euo pipefail
-          PY_FILES=$(git ls-files '*.py' '*.pyw' '*requirements*.txt' 'pyproject.toml' 'Pipfile' || true)
-          if [ -n "$PY_FILES" ]; then
-            echo "::error::Python files are strictly forbidden in VaultCore!"
-            echo "$PY_FILES"
-            exit 1
-          fi
-          echo "OK: 0 Python files detected."
 
       - name: Enforce ZERO Secrets in Git policy
         shell: bash
@@ -288,6 +276,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run typecheck
           pnpm run lint
+          pnpm run test
           pnpm run build
 
       - name: Setup Rust toolchain (native proxy)

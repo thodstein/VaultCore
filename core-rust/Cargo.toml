@@ -1,6 +1,6 @@
 [package]
 name = "core-rust"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "VaultCore core: KDBX 4.1, 2FA, generator, audit, merge, OCR parser, Media Vault (.vcm), sync framing, UniFFI"
 license = "GPL-3.0-or-later"
@@ -35,6 +35,11 @@ hkdf = "0.12"
 hmac = "0.12"
 sha1 = "0.10"
 sha2 = "0.10"
+sha2_11 = { package = "sha2", version = "0.11", features = ["oid"] }
+ssh-key = { version = "0.7", features = ["crypto", "encryption", "getrandom"] }
+signature = "3"
+rsa = "0.10"
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem", "rand_core"] }
 base32 = "0.5"
 base64 = "0.22"
 aes = "0.8"
@@ -49,7 +54,11 @@ idna = "1"
 regex = "1"
 zxcvbn = "3"
 fs2 = "0.4"
-uniffi = { version = "0.33", features = ["cli"] }
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time"] }
+# `cli`-фича подключается только через `--features cli` (бинарь uniffi-bindgen);
+# обычные сборки/тесты не тянут тяжёлый uniffi_bindgen.
+uniffi = { version = "0.33" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
@@ -61,3 +70,8 @@ tempfile = "3"
 opt-level = 2
 lto = false
 strip = false
+
+# Генератор UniFFI-биндингов — тяжёлая build-time зависимость; однопоточная кодогенерация
+# снижает пиковое потребление RAM при сборке релиза (в т.ч. в CI/на машинах с 8 ГБ).
+[profile.release.package.uniffi_bindgen]
+codegen-units = 1

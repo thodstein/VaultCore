@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
     Разовая генерация постоянных ключей подписи релиза VaultCore (Android + Windows Tauri)
-    и безопасная загрузка в GitHub Secrets без использования Python.
+    и безопасная загрузка в GitHub Secrets.
 
 .DESCRIPTION
     1. Проверяет наличие keytool (JDK 17/21), GitHub CLI (gh) и pnpm/cargo.

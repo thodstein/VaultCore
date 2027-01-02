@@ -1353,6 +1353,83 @@ pub fn bt_responder_accept(
     })
 }
 
+// ===================== P2P QUIC (iroh) для Kotlin =====================
+
+/// Ответ P2P-запроса для Kotlin: статус, заголовки (JSON-объект `{"Name":"value"}`) и тело.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiP2pResponse {
+    pub status: u32,
+    pub headers_json: String,
+    pub body: Vec<u8>,
+}
+
+/// Разобрать заголовки запроса из JSON-объекта `{"Name":"value"}`.
+fn parse_p2p_headers_json(headers_json: &str) -> Result<BTreeMap<String, String>, FfiError> {
+    let trimmed = headers_json.trim();
+    if trimmed.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    serde_json::from_str::<BTreeMap<String, String>>(trimmed).map_err(|e| FfiError::Message {
+        message: format!("заголовки P2P (ожидается JSON-объект): {e}"),
+    })
+}
+
+/// Сериализовать заголовки ответа в JSON-объект `{"Name":"value"}`.
+fn p2p_headers_to_json(headers: Vec<(String, String)>) -> Result<String, FfiError> {
+    let mut map = BTreeMap::new();
+    for (k, v) in headers {
+        map.insert(k, v);
+    }
+    serde_json::to_string(&map).map_err(|e| FfiError::Message {
+        message: format!("заголовки P2P: {e}"),
+    })
+}
+
+/// Сгенерировать Ed25519-секрет iroh (64 hex-символа).
+#[uniffi::export]
+pub fn p2p_generate_secret() -> String {
+    crate::p2p_client::generate_secret_hex()
+}
+
+/// Публичный `node_id` iroh по hex-секрету.
+#[uniffi::export]
+pub fn p2p_node_id(secret_hex: String) -> Result<String, FfiError> {
+    crate::p2p_client::node_id_from_secret(&secret_hex)
+        .map_err(|m| FfiError::Message { message: m })
+}
+
+/// Открыть P2P-клиент к пиру (`node_id` или `node_id@ip:port,...`); возвращает handle.
+#[uniffi::export]
+pub fn p2p_client_open(secret_hex: String, peer: String) -> Result<u64, FfiError> {
+    crate::p2p_client::client_open(&secret_hex, &peer).map_err(|m| FfiError::Message { message: m })
+}
+
+/// Выполнить `/api/v1/*` запрос по P2P-каналу; `headers_json` — JSON-объект `{"Name":"value"}`.
+/// В ответе заголовки также JSON-объект (имена в том виде, как их вернул сервер).
+#[uniffi::export]
+pub fn p2p_client_request(
+    handle: u64,
+    method: String,
+    target: String,
+    headers_json: String,
+    body: Vec<u8>,
+) -> Result<FfiP2pResponse, FfiError> {
+    let headers = parse_p2p_headers_json(&headers_json)?;
+    let resp = crate::p2p_client::client_request(handle, &method, &target, headers, body)
+        .map_err(|m| FfiError::Message { message: m })?;
+    Ok(FfiP2pResponse {
+        status: resp.status as u32,
+        headers_json: p2p_headers_to_json(resp.headers)?,
+        body: resp.body,
+    })
+}
+
+/// Закрыть P2P-клиент по handle (идемпотентно, несуществующий handle игнорируется).
+#[uniffi::export]
+pub fn p2p_client_close(handle: u64) {
+    crate::p2p_client::client_close(handle);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1558,6 +1635,52 @@ mod tests {
         assert_eq!(opened.opcode, 1);
         assert_eq!(opened.seq, 7);
         assert_eq!(opened.payload, b"hello");
+    }
+
+    #[test]
+    fn p2p_ffi_secret_node_id_and_missing_handle() {
+        let secret = p2p_generate_secret();
+        assert_eq!(secret.len(), 64);
+        assert!(hex::decode(&secret).map(|b| b.len() == 32).unwrap_or(false));
+        let id = p2p_node_id(secret.clone()).unwrap();
+        assert!(!id.is_empty());
+        assert_eq!(id, p2p_node_id(secret.clone()).unwrap());
+        assert!(p2p_node_id("zz".into()).is_err());
+        assert!(p2p_node_id("00".repeat(31)).is_err());
+
+        // Несуществующий handle не паникует: Err; close идемпотентен.
+        let err = p2p_client_request(
+            999_999,
+            "GET".into(),
+            "/api/v1/status?vault=vault.kdbx".into(),
+            "{}".into(),
+            vec![],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("не найден"), "{err}");
+        p2p_client_close(999_999);
+        p2p_client_close(999_999);
+
+        // Невалидный peer и невалидный headers_json -> Err.
+        assert!(p2p_client_open(secret, "not-a-node-id".into()).is_err());
+        assert!(
+            p2p_client_request(999_999, "GET".into(), "/".into(), "[]".into(), vec![]).is_err()
+        );
+
+        // Заголовки: JSON-объект на входе и выходе.
+        let parsed = parse_p2p_headers_json(
+            r#"{"If-Match":"abc","Content-Type":"application/octet-stream"}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.get("If-Match").map(String::as_str), Some("abc"));
+        assert!(parse_p2p_headers_json("not-json").is_err());
+        assert!(parse_p2p_headers_json("").unwrap().is_empty());
+        let json = p2p_headers_to_json(vec![
+            ("ETag".into(), "\"x\"".into()),
+            ("Content-Range".into(), "bytes 0-9/10".into()),
+        ])
+        .unwrap();
+        assert_eq!(json, r#"{"Content-Range":"bytes 0-9/10","ETag":"\"x\""}"#);
     }
 
     #[test]

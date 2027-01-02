@@ -20,7 +20,7 @@
 | `sync/SyncPolicy.kt`, `sync/BtRfcommClient.kt`, `sync/SyncHttpClient.kt` | Модель мульти-устройств/Smart Fallback, Bluetooth RFCOMM SPP `a7e3c901-…` + VCBT-фрейминг, HTTPS-клиент с Certificate Pinning                        |
 | `update/Updater.kt`                                                      | GitHub Releases `latest.json` → `platforms["android-universal"]`, SHA-256, бэкап `vault.kdbx`, FileProvider-установка                                |
 | `ShareReceiverActivity.kt`                                               | `ACTION_SEND` / `ACTION_SEND_MULTIPLE`: диалог «Распознать поля (OCR)» / «Сохранить в Медиа-сейф»                                                    |
-| `scripts/fetch-ocr-models.ps1`                                           | Скачивание открытых ONNX-моделей PP-OCRv4 в `assets/ocr/` (PowerShell, 0 Python)                                                                     |
+| `scripts/fetch-ocr-models.ps1`                                           | Скачивание открытых ONNX-моделей PP-OCRv4 в `assets/ocr/` (PowerShell + проверка SHA-256)                                                             |
 
 ## Сборка
 

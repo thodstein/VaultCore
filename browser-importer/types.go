@@ -6,7 +6,7 @@ package main
 import "time"
 
 // SchemaVersion версия выходного JSON-контракта для core-rust::import.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // Family — семейство браузера.
 type Family string
@@ -30,6 +30,19 @@ type LoginRecord struct {
 	CreatedUnix   int64  `json:"created_unix,omitempty"`
 }
 
+// CardRecord — банковская карта из браузера (таблица credit_cards Chromium).
+type CardRecord struct {
+	Browser       string `json:"browser"`
+	Profile       string `json:"profile"`
+	Name          string `json:"name"`
+	ExpMonth      string `json:"exp_month,omitempty"`
+	ExpYear       string `json:"exp_year,omitempty"`
+	Number        string `json:"number,omitempty"`
+	Last4         string `json:"last4,omitempty"`
+	DecryptStatus string `json:"decrypt_status"` // decrypted | failed | skipped_empty | skipped_app_bound | redacted
+	Error         string `json:"error,omitempty"`
+}
+
 // BrowserResult — результат по одному обнаруженному браузеру.
 type BrowserResult struct {
 	Browser   string        `json:"browser"`
@@ -38,6 +51,7 @@ type BrowserResult struct {
 	Logins    int           `json:"logins"`
 	Decrypted int           `json:"decrypted"`
 	Records   []LoginRecord `json:"records"`
+	Cards     []CardRecord  `json:"cards,omitempty"`
 	Errors    []string      `json:"errors,omitempty"`
 }
 
@@ -50,6 +64,7 @@ type ImportOutput struct {
 	BrowsersFound int             `json:"browsers_found"`
 	TotalLogins   int             `json:"total_logins"`
 	TotalDecrypt  int             `json:"total_decrypted"`
+	TotalCards    int             `json:"total_cards"`
 	Results       []BrowserResult `json:"results"`
 }
 

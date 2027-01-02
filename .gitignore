@@ -15,6 +15,7 @@
 *.p12
 *.pfx
 *.pem
+!core-rust/tests/fixtures/rsa_test_key.pem
 *.der
 *.crt
 *.cer
@@ -83,3 +84,5 @@ Thumbs.db
 **/.kotlin/
 *.hprof
 
+
+tools/upstream/.cache/

@@ -1,4 +1,5 @@
 import { isPunycodeHost, registrableDomain } from "./protocol";
+import { isVisibleInput, pickNewPassword } from "./new_password";
 import type { VcEntry } from "./protocol";
 
 // Content script: обнаружение форм входа, автозаполнение (логин/пароль/TOTP),
@@ -25,7 +26,18 @@ injectWebAuthnPageScript();
 function visibleInputs(root: ParentNode = document): HTMLInputElement[] {
   return Array.from(root.querySelectorAll<HTMLInputElement>("input")).filter((i) => {
     const style = window.getComputedStyle(i);
-    return style.display !== "none" && style.visibility !== "hidden" && !i.disabled && !i.readOnly;
+    const rect = i.getBoundingClientRect();
+    return (
+      isVisibleInput({
+        display: style.display,
+        visibility: style.visibility,
+        opacity: style.opacity,
+        width: rect.width,
+        height: rect.height,
+      }) &&
+      !i.disabled &&
+      !i.readOnly
+    );
   });
 }
 
@@ -158,13 +170,16 @@ document.addEventListener(
   (ev) => {
     const form = ev.target as HTMLFormElement | null;
     if (!form || !/^https?:$/.test(location.protocol)) return;
-    const pws = visibleInputs(form).filter((i) => i.type === "password" && i.value.length > 0);
-    if (pws.length !== 1) return;
+    const pws = visibleInputs(form).filter((i) => i.type === "password");
+    if (pws.length === 0) return;
+    const picked = pickNewPassword(
+      pws.map((i) => ({ value: i.value, autocomplete: i.autocomplete })),
+    );
+    if (!picked || picked.length < 6) return;
     const pw = pws[0];
     const user = usernameFieldFor(pw);
     const username = user?.value ?? "";
-    const password = pw.value;
-    if (!password || password.length < 6) return;
+    const password = picked;
     void chrome.runtime
       .sendMessage({ type: "vc-save-entry", url: location.origin, username, password })
       .then((res: { ok?: boolean }) => {

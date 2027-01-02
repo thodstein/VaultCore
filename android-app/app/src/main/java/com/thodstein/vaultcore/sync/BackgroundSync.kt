@@ -208,7 +208,9 @@ class BackgroundSyncWorker(
                 bluetooth = bluetooth,
                 vpn = vpn && allowMobile,
                 webdav = online && (!cellular || allowMobile),
-                iroh = false,
+                // P2P QUIC (iroh) — мобильный/интернет-канал; доступен при сети и разрешённом
+                // KDBX-трафике по мобильной сети (медиа дополнительно режет allowMediaOverCellular).
+                iroh = online && (!cellular || allowMobile),
             )
         val alreadyOpen = VaultRepository.isOpen.value
         var status: String

@@ -1,9 +1,4 @@
 package com.thodstein.vaultcore.ui
-import com.thodstein.vaultcore.nfc.NfcOtpActivity
-import com.thodstein.vaultcore.sync.SmartOffload
-import com.thodstein.vaultcore.data.EmergencyKit
-
-
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -88,9 +83,11 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.thodstein.vaultcore.autofill.CredentialSupport
 import com.thodstein.vaultcore.autofill.VaultAccessibilityService
+import com.thodstein.vaultcore.data.EmergencyKit
 import com.thodstein.vaultcore.data.VaultRepository
 import com.thodstein.vaultcore.media.EncryptedVcmDataSource
 import com.thodstein.vaultcore.media.MediaImporter
+import com.thodstein.vaultcore.nfc.NfcOtpActivity
 import com.thodstein.vaultcore.ocr.OcrAnalyzer
 import com.thodstein.vaultcore.ocr.OcrEngine
 import com.thodstein.vaultcore.security.BiometricUnlock
@@ -98,7 +95,9 @@ import com.thodstein.vaultcore.sync.AndroidSyncServer
 import com.thodstein.vaultcore.sync.BackgroundSync
 import com.thodstein.vaultcore.sync.BtSyncClient
 import com.thodstein.vaultcore.sync.ClientIdentity
+import com.thodstein.vaultcore.sync.IrohIdentity
 import com.thodstein.vaultcore.sync.Pairing
+import com.thodstein.vaultcore.sync.SmartOffload
 import com.thodstein.vaultcore.sync.SyncEngine
 import com.thodstein.vaultcore.sync.SyncMode
 import com.thodstein.vaultcore.sync.SyncPolicy
@@ -517,7 +516,7 @@ fun SyncPanel(
     val scope = rememberCoroutineScope()
     val file = remember { File(context.filesDir, "trusted_peers.json") }
     var policy by remember { mutableStateOf(SyncPolicy()) }
-    var reach by remember { mutableStateOf(TransportReachability(wifi = true, bluetooth = true)) }
+    var reach by remember { mutableStateOf(TransportReachability(wifi = true, bluetooth = true, iroh = true)) }
     var decisions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var syncBusy by remember { mutableStateOf(false) }
@@ -536,6 +535,7 @@ fun SyncPanel(
 
     val clientFp = remember { runCatching { ClientIdentity.loadOrCreate(context).certSha256 }.getOrDefault("—") }
     val btFp = remember { runCatching { BtSyncClient.identityFingerprint(context) }.getOrDefault("—") }
+    val irohNodeId = remember { runCatching { IrohIdentity.nodeId(IrohIdentity.loadOrCreate(context)) }.getOrDefault("—") }
 
     fun btMediaConfirmNeeded(): Boolean {
         for (peer in policy.effectivePeers()) {
@@ -595,6 +595,12 @@ fun SyncPanel(
                 Text("Моя идентичность (для сопряжения с ПК)", fontWeight = FontWeight.SemiBold)
                 Text("mTLS cert SHA-256: $clientFp", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                 Text("Bluetooth X25519: $btFp", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                Text("iroh node_id (P2P QUIC): $irohNodeId", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                Text(
+                    "Укажите этот node_id в trusted_peers.json на ПК (transports.iroh_node_id), а node_id ПК — в поле устройства ниже.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -843,7 +849,7 @@ fun SyncPanel(
                                     ",",
                                 ).ifBlank {
                                     "—"
-                                }}:${peer.transports.lanPort} · BT: ${peer.transports.btMac ?: "—"} · VPN: ${peer.transports.vpnHost ?: "—"}",
+                                }}:${peer.transports.lanPort} · BT: ${peer.transports.btMac ?: "—"} · VPN: ${peer.transports.vpnHost ?: "—"} · P2P: ${peer.transports.irohNodeId ?: "—"}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -876,6 +882,27 @@ fun SyncPanel(
                                 )
                         },
                         label = { Text("Базы для этого устройства (через запятую; пусто = все)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = peer.transports.irohNodeId ?: "",
+                        onValueChange = { value ->
+                            val nodeId = value.trim().ifEmpty { null }
+                            policy =
+                                policy.copy(
+                                    peers =
+                                        policy.peers.toMutableList().also {
+                                            it[idx] =
+                                                peer.copy(
+                                                    transports = peer.transports.copy(irohNodeId = nodeId),
+                                                )
+                                        },
+                                )
+                        },
+                        label = { Text("iroh node_id (P2P QUIC)") },
+                        placeholder = { Text("node_id или node_id@ip:port") },
+                        supportingText = { Text("Из desktop-win → «Устройства» (P2P QUIC резерв при мобильной сети)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1000,7 +1027,7 @@ fun SyncPanel(
             Text("• $name: $decision", style = MaterialTheme.typography.bodySmall)
         }
         Text(
-            "Реализованные каналы: Wi-Fi/VPN mTLS c pinning cert_sha256 (SyncHttpClient /status /pull /push 409→merge), Bluetooth RFCOMM SPP с VCBT-фреймингом и E2E-шифрованием в core-rust, WebDAV-профили. " +
+            "Реализованные каналы: Wi-Fi/VPN mTLS c pinning cert_sha256 (SyncHttpClient /status /pull /push 409→merge), Bluetooth RFCOMM SPP с VCBT-фреймингом и E2E-шифрованием в core-rust, P2P QUIC (iroh, /api/v1/* поверх QUIC bi-stream), WebDAV-профили. " +
                 "Резерв: USB adb reverse, Syncthing FileWatcher, холодный бэкап на OTG.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -16,7 +16,7 @@ import java.util.TimeZone
 
 /**
  * Оркестратор синхронизации Android: Smart Transport Fallback
- * (Wi-Fi/VPN HTTPS mTLS → Bluetooth RFCOMM E2E → WebDAV) для KDBX и Медиа-сейфа.
+ * (Wi-Fi/VPN HTTPS mTLS → Bluetooth RFCOMM E2E → WebDAV → P2P QUIC iroh) для KDBX и Медиа-сейфа.
  * KDBX сливается детерминированно в core-rust (`mergeBytes`), 409/412 → pull+merge+retry.
  */
 object SyncEngine {
@@ -212,6 +212,144 @@ object SyncEngine {
             if (part.length() != item.sizeBytes || sha256Hex(part) != item.sha256) {
                 part.delete()
                 throw IOException("SHA-256 медиа-блоба ${item.id} не совпал после загрузки")
+            }
+            val target = File(dir, mediaFileName(item.id, item.mediaType))
+            local?.takeIf { it.absolutePath != target.absolutePath }?.delete()
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+            counts.downloaded++
+        }
+
+        // 2. Загрузка локальных блобов, отсутствующих/изменившихся на сервере.
+        val localFiles =
+            dir
+                .listFiles()
+                ?.filter { it.isFile && !it.name.startsWith(".") && (it.name.endsWith(".vcm") || it.name.endsWith(".vct")) }
+                .orEmpty()
+        for (file in localFiles) {
+            val id = mediaIdOf(file.name)
+            val remote = remoteById[id]
+            val localSha = sha256Hex(file)
+            if (remote != null && remote.deletedAt == null && remote.sha256 == localSha) continue
+            val kind = uploadKindOf(file.name)
+            var offset = 0L
+            val total = file.length()
+            file.inputStream().use { input ->
+                val buf = ByteArray(HTTP_MEDIA_CHUNK)
+                while (offset < total) {
+                    var read = 0
+                    while (read < HTTP_MEDIA_CHUNK && offset + read < total) {
+                        val n = input.read(buf, read, minOf(HTTP_MEDIA_CHUNK - read, (total - offset - read).toInt()))
+                        if (n < 0) break
+                        read += n
+                    }
+                    if (read == 0) break
+                    val last = offset + read >= total
+                    client.putMediaChunk(id, kind, offset, buf.copyOf(read), if (last) localSha else null)
+                    offset += read
+                }
+            }
+            counts.uploaded++
+        }
+        return counts
+    }
+
+    // ===================== P2P QUIC (iroh) =====================
+
+    private suspend fun syncVaultIroh(
+        client: IrohClient,
+        vaultName: String,
+    ): VaultSyncResult {
+        var merged = 0
+        var status = client.status(vaultName)
+        if (status == null) {
+            val local = VaultRepository.exportBytes().getOrThrow()
+            val push = client.push(vaultName, "new", local)
+            if (push.code in 200..299) {
+                return VaultSyncResult(0, uploaded = true, message = "KDBX загружен на сервер (P2P)")
+            }
+            status = client.status(vaultName) ?: throw IOException("P2P push отклонён (${push.code}): ${push.body.take(160)}")
+        }
+        val localBefore = VaultRepository.exportBytes().getOrThrow()
+        val pull = client.pull(vaultName)
+        var etag = pull.etag ?: status.etagSha256
+        if (pull.code == 200) {
+            if (sha256Hex(localBefore) != sha256Hex(pull.body)) {
+                val stats = VaultRepository.mergeBytes(pull.body).getOrThrow()
+                merged += stats.entriesAdded.toInt() + stats.entriesUpdated.toInt()
+            }
+        }
+        for (attempt in 0..3) {
+            val local = VaultRepository.exportBytes().getOrThrow()
+            val push = client.push(vaultName, etag, local)
+            if (push.code in 200..299) {
+                return VaultSyncResult(
+                    merged,
+                    uploaded = true,
+                    message = if (merged > 0) "KDBX синхронизирован по P2P (слито записей: $merged)" else "KDBX синхронизирован по P2P",
+                )
+            }
+            if (push.code != 409) throw IOException("P2P push HTTP ${push.code}: ${push.body.take(160)}")
+            val latest = client.pull(vaultName)
+            if (latest.code != 200) throw IOException("P2P pull после 409 вернул ${latest.code}")
+            etag = latest.etag ?: push.currentEtag ?: ""
+            val stats = VaultRepository.mergeBytes(latest.body).getOrThrow()
+            merged += stats.entriesAdded.toInt() + stats.entriesUpdated.toInt()
+        }
+        throw IOException("P2P: не удалось разрешить конфликт KDBX за 4 попытки")
+    }
+
+    internal fun syncMediaIroh(
+        client: IrohClient,
+        context: Context,
+    ): MediaCounts {
+        val counts = MediaCounts()
+        val dir = VaultRepository.mediaDir().apply { mkdirs() }
+        val manifest = client.mediaManifest()
+        val remoteById = manifest.associateBy { it.id }
+
+        // 1. Скачивание отсутствующих/устаревших и удаление tombstone.
+        for (item in manifest) {
+            if (item.deletedAt != null) {
+                findLocalMedia(dir, item.id)?.let { runCatching { it.delete() } }
+                continue
+            }
+            // Smart Offload: видео, выгруженное на ПК, не скачиваем повторно (превью .vct остаётся).
+            if (item.mediaType == "video" && SmartOffload.isOffloaded(context, item.id)) {
+                counts.skipped++
+                continue
+            }
+            val local = findLocalMedia(dir, item.id, item.mediaType)
+            if (local != null &&
+                local.length() == item.sizeBytes &&
+                (item.sha256.isEmpty() || sha256Hex(local) == item.sha256)
+            ) {
+                counts.skipped++
+                continue
+            }
+            if (item.sizeBytes <= 0 || item.sha256.isEmpty()) {
+                counts.skipped++
+                continue
+            }
+            val part = File(dir, ".${item.id}.part")
+            var offset = if (part.isFile && part.length() <= item.sizeBytes) part.length() else 0L
+            if (offset == 0L) part.writeBytes(ByteArray(0))
+            part.outputStream().use { out ->
+                out.channel.truncate(offset)
+            }
+            while (offset < item.sizeBytes) {
+                val want = minOf(HTTP_MEDIA_CHUNK.toLong(), item.sizeBytes - offset).toInt()
+                val chunk = client.getMediaRange(item.id, offset, offset + want - 1) ?: break
+                if (chunk.isEmpty()) break
+                part.appendBytes(chunk)
+                offset += chunk.size
+            }
+            if (part.length() != item.sizeBytes || sha256Hex(part) != item.sha256) {
+                part.delete()
+                throw IOException("P2P: SHA-256 медиа-блоба ${item.id} не совпал после загрузки")
             }
             val target = File(dir, mediaFileName(item.id, item.mediaType))
             local?.takeIf { it.absolutePath != target.absolutePath }?.delete()
@@ -646,6 +784,32 @@ object SyncEngine {
                                 } finally {
                                     runCatching { socket.close() }
                                     bt.close()
+                                }
+                            }
+                            TransportKind.P2P_QUIC -> {
+                                val peerId =
+                                    peer.transports.irohNodeId
+                                        ?.trim()
+                                        ?.takeIf { it.isNotEmpty() } ?: error("нет iroh node_id")
+                                val secret = IrohIdentity.loadOrCreate(context)
+                                val client = IrohClient(secret, peerId)
+                                try {
+                                    client.open()
+                                    syncVaultIroh(client, vaultName).also {
+                                        if (peer.syncMedia) {
+                                            val mediaDecision = policy.selectTransport(peer, null, true, reach)
+                                            if (mediaDecision is TransportResult.Chosen &&
+                                                mediaDecision.transport == TransportKind.P2P_QUIC
+                                            ) {
+                                                mediaCounts = syncMediaIroh(client, context)
+                                                media.downloaded += mediaCounts.downloaded
+                                                media.uploaded += mediaCounts.uploaded
+                                                media.skipped += mediaCounts.skipped
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    client.close()
                                 }
                             }
                             TransportKind.WEBDAV -> {

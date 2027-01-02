@@ -125,7 +125,7 @@
 - **Бинарный фрейминг (в `core-rust/src/sync_bt_frame.rs`):**
   - `[Magic "VCBT" (4B)] [Version (1B)] [Opcode (1B)] [SeqNo (4B)] [PayloadLen (4B)] [Payload (<= 32 KiB)] [CRC32 (4B)]`
   - Поддерживаемые `Opcode`: `HELLO`, `PAIR`, `STATUS`, `PULL_REQ`, `PULL_CHUNK`, `PUSH_INIT`, `PUSH_CHUNK`, `PUSH_COMMIT`, `MEDIA_MANIFEST`, `MEDIA_BLOB_RANGE`, `ACK`, `ERR`.
-- **Платформенная реализация (0 Python):**
+- **Платформенная реализация:**
   - **Android:** `BluetoothAdapter.listenUsingRfcommWithServiceRecord` / `createRfcommSocketToServiceRecord` (работает на чистом Android и Huawei EMUI/HarmonyOS без GMS).
   - **Windows (Rust в `desktop-win`):** нативные вызовы Win32 Winsock `AF_BTH` / `BTHPROTO_RFCOMM` + `WSASetServiceW` для регистрации SDP-записи.
 
@@ -138,3 +138,13 @@
 4. **Группы, иконки, вложения:** объединяются по UUID/хэшу; перемещение группы выигрывает по `LocationChanged`.
 5. **Свойство сходимости (CRDT-like Convergence):** в каком бы порядке ни синхронизировались устройства (например, Телефон 1 ↔ ПК по Bluetooth → ПК ↔ Телефон 2 по Wi-Fi → Телефон 1 ↔ Рабочий ПК через мобильную сеть/WebDAV), итоговая база на всех устройствах детерминированно сходится к одному и тому же консистентному состоянию без потерь.
 6. **Атомарная запись:** `vault.kdbx.tmp` → проверка заголовка + HMAC → атомарный rename + локальный бэкап перед каждой синхронизацией.
+
+---
+
+## 7. P2P QUIC (`iroh`) — Android-клиент и Windows-узел
+
+- Узел (сервер) работает в `desktop-win/src-tauri/src/p2p_iroh.rs`: `Endpoint` с ALPN `vaultcore/p2p/1`, Ed25519 `node_id` хранится в `transports.iroh_node_id` записи устройства; соединения с неподтверждённым `node_id` закрываются.
+- Кадрирование поверх QUIC bi-stream: запрос `[u32 BE len][JSON {method,target,headers}]` + `[u32 BE len][body]`; ответ `[u32 BE len][JSON {status,headers:[[k,v],...]}]` + `[u32 BE len][body]`.
+- Клиент: `core-rust/src/p2p_client.rs` (iroh 1.7, `tls-ring`) с UniFFI-функциями `p2p_generate_secret`, `p2p_node_id`, `p2p_client_open` / `p2p_client_request` / `p2p_client_close`. Используется Android-приложением (`sync/IrohClient.kt`, ветка `P2P_QUIC` в `SyncEngine`) и доступен как Rust API.
+- Политика трафика: `P2P_QUIC` относится к мобильным транспортам (`isCellular`), поэтому медиа по нему разрешено только при `allow_media_over_cellular = true`; KDBX — по умолчанию. Учитываются `allowed_transports` устройства и общий `selectTransport` (Wi-Fi → Bluetooth → VPN → WebDAV → P2P QUIC).
+- Один запрос — одно QUIC-соединение (connect → open_bi → запрос/ответ → close), таймаут 60 с; идентичность Android хранится в приватном хранилище приложения и вносится в `trusted_peers.json` ПК как `iroh_node_id`.

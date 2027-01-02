@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AgentsStatus,
   AttachmentInfo,
   AuditReport,
   BackupReport,
@@ -130,4 +131,7 @@ export const api = {
   irohNodeStop: () => call<void>("iroh_node_stop"),
   irohSyncVault: (peerNodeId: string, remoteVault?: string) =>
     call<string>("iroh_sync_vault", { peerNodeId, remoteVault: remoteVault ?? null }),
+  agentsStatus: () => call<AgentsStatus>("agents_status"),
+  agentsStart: () => call<AgentsStatus>("agents_start"),
+  agentsStop: () => call<AgentsStatus>("agents_stop"),
 };

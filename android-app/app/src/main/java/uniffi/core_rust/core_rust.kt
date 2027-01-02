@@ -771,6 +771,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_core_rust_checksum_func_media_writer_start(
     ): Int
+    external fun uniffi_core_rust_checksum_func_p2p_client_close(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_p2p_client_open(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_p2p_client_request(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_p2p_generate_secret(
+    ): Int
+    external fun uniffi_core_rust_checksum_func_p2p_node_id(
+    ): Int
     external fun uniffi_core_rust_checksum_func_shamir_combine(
     ): Int
     external fun uniffi_core_rust_checksum_func_shamir_split_2_of_3(
@@ -1008,6 +1018,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_media_writer_start(`root`: RustBuffer.ByValue,`masterKeyHex`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_core_rust_fn_func_p2p_client_close(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_core_rust_fn_func_p2p_client_open(`secretHex`: RustBuffer.ByValue,`peer`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_core_rust_fn_func_p2p_client_request(`handle`: Long,`method`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`headersJson`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_p2p_generate_secret(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_core_rust_fn_func_p2p_node_id(`secretHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_shamir_combine(`shares`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_core_rust_fn_func_shamir_split_2_of_3(`secret`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1204,6 +1224,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_func_media_writer_start() and 0xFFFF) != 44561) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_p2p_client_close() and 0xFFFF) != 21020) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_p2p_client_open() and 0xFFFF) != 2229) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_p2p_client_request() and 0xFFFF) != 24134) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_p2p_generate_secret() and 0xFFFF) != 16687) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_core_rust_checksum_func_p2p_node_id() and 0xFFFF) != 22570) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_core_rust_checksum_func_shamir_combine() and 0xFFFF) != 62186) {
@@ -3768,6 +3803,52 @@ public object FfiConverterTypeFfiOcrCandidate: FfiConverterRustBuffer<FfiOcrCand
 
 
 /**
+ * Ответ P2P-запроса для Kotlin: статус, заголовки (JSON-объект `{"Name":"value"}`) и тело.
+ */
+data class FfiP2pResponse (
+    var `status`: kotlin.UInt
+    , 
+    var `headersJson`: kotlin.String
+    , 
+    var `body`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiP2pResponse: FfiConverterRustBuffer<FfiP2pResponse> {
+    override fun read(buf: ByteBuffer): FfiP2pResponse {
+        return FfiP2pResponse(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiP2pResponse) = (
+            FfiConverterUInt.allocationSize(value.`status`) +
+            FfiConverterString.allocationSize(value.`headersJson`) +
+            FfiConverterByteArray.allocationSize(value.`body`)
+    )
+
+    override fun write(value: FfiP2pResponse, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`status`, buf)
+            FfiConverterString.write(value.`headersJson`, buf)
+            FfiConverterByteArray.write(value.`body`, buf)
+    }
+}
+
+
+
+/**
  * Информация о хранилище.
  */
 data class FfiVaultInfo (
@@ -4449,6 +4530,83 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterString.lower(`profile`),
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`kind`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Закрыть P2P-клиент по handle (идемпотентно, несуществующий handle игнорируется).
+         */ fun `p2pClientClose`(`handle`: kotlin.ULong)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_p2p_client_close(
+    
+        
+        FfiConverterULong.lower(`handle`),_status)
+}
+    
+    
+
+        /**
+         * Открыть P2P-клиент к пиру (`node_id` или `node_id@ip:port,...`); возвращает handle.
+         */
+    @Throws(FfiException::class) fun `p2pClientOpen`(`secretHex`: kotlin.String, `peer`: kotlin.String): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_p2p_client_open(
+    
+        
+        FfiConverterString.lower(`secretHex`),
+        FfiConverterString.lower(`peer`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Выполнить `/api/v1/\*` запрос по P2P-каналу; `headers_json` — JSON-объект `{"Name":"value"}`.
+         * В ответе заголовки также JSON-объект (имена в том виде, как их вернул сервер).
+         */
+    @Throws(FfiException::class) fun `p2pClientRequest`(`handle`: kotlin.ULong, `method`: kotlin.String, `target`: kotlin.String, `headersJson`: kotlin.String, `body`: kotlin.ByteArray): FfiP2pResponse {
+            return FfiConverterTypeFfiP2pResponse.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_p2p_client_request(
+    
+        
+        FfiConverterULong.lower(`handle`),
+        FfiConverterString.lower(`method`),
+        FfiConverterString.lower(`target`),
+        FfiConverterString.lower(`headersJson`),
+        FfiConverterByteArray.lower(`body`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Сгенерировать Ed25519-секрет iroh (64 hex-символа).
+         */ fun `p2pGenerateSecret`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_p2p_generate_secret(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Публичный `node_id` iroh по hex-секрету.
+         */
+    @Throws(FfiException::class) fun `p2pNodeId`(`secretHex`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_core_rust_fn_func_p2p_node_id(
+    
+        
+        FfiConverterString.lower(`secretHex`),_status)
 }
     )
     }

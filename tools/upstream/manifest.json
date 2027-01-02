@@ -1,0 +1,336 @@
+{
+  "schema": 1,
+  "description": "Служебный реестр внешних open-source источников VaultCore: закреплённые ревизии, контрольные суммы эталонных файлов и процедура обновления.",
+  "sources": [
+    {
+      "id": "kdbx-core",
+      "repo": "BigToEstDev/kdbx-core",
+      "url": "https://github.com/BigToEstDev/kdbx-core",
+      "revision": "4bf38e819ec3fa431dc8a49f2e8b587cdc93fd16",
+      "license": "GPL-3.0-only",
+      "note": "Руководство по формату KDBX 4.1: TimeOtp-*, keyfile, merge",
+      "reference_files": [
+        {
+          "path": "crates/kdbx-core/src/db_content/time_otp.rs",
+          "bytes": 19821,
+          "sha256": "4d3e9a2c4103637c91bee6a6e004555b70a2c42f44554d3549fe74290085d75f"
+        },
+        {
+          "path": "crates/kdbx-core/src/constants.rs",
+          "bytes": 13102,
+          "sha256": "83020f2cbe593c9889ec3bb8c90060b3397ff15b18f3c1deeaeb2e86bbe39720"
+        }
+      ]
+    },
+    {
+      "id": "keepass-rs",
+      "repo": "sseemayer/keepass-rs",
+      "url": "https://github.com/sseemayer/keepass-rs",
+      "revision": "367a4a8e70495e6f7ad484abc2d9d4e2cbe80d0b",
+      "license": "MIT",
+      "note": "Базовый крейт KDBX 4.1 (keepass 0.18.x)",
+      "reference_files": [
+        {
+          "path": "src/db/merge.rs",
+          "bytes": 135833,
+          "sha256": "aaef09a4dc97c9bcecc0af3264187da53eecf8078de693a13956e47cac510aac"
+        },
+        {
+          "path": "src/db/mod.rs",
+          "bytes": 4172,
+          "sha256": "09df658d0a2ade92afbe28ee2ea3b04099a149689db10023b3e9caa2b28e557a"
+        }
+      ]
+    },
+    {
+      "id": "keepassxc",
+      "repo": "keepassxreboot/keepassxc",
+      "url": "https://github.com/keepassxreboot/keepassxc",
+      "revision": "e34978152a4acb1952a666ea03c28c6f1e996f96",
+      "license": "GPL-2.0-or-later OR GPL-3.0-or-later",
+      "note": "Протокол ssh-agent, health-score паролей, YubiKey APDU",
+      "reference_files": [
+        {
+          "path": "src/sshagent/SSHAgent.cpp",
+          "bytes": 15301,
+          "sha256": "e2f4594a39d867b529e110183fb68be12d13e353a34e2d1e6062326ac4c019d1"
+        },
+        {
+          "path": "src/core/PasswordHealth.cpp",
+          "bytes": 6583,
+          "sha256": "0e659cbc2d5a7ff68a02de3dbeb754ee8e25e6bab50ebf57b6e0f1d6a84ca69d"
+        }
+      ]
+    },
+    {
+      "id": "keepassxc-browser",
+      "repo": "keepassxreboot/keepassxc-browser",
+      "url": "https://github.com/keepassxreboot/keepassxc-browser",
+      "revision": "ded0cd943ce450986585929dae32c2312d95f2c8",
+      "license": "GPL-3.0",
+      "note": "Эвристики определения нового пароля при смене",
+      "reference_files": [
+        {
+          "path": "keepassxc-browser/content/form.js",
+          "bytes": 11035,
+          "sha256": "ad536f7867fb48c8fcddf3849e7398631e55213e367757e0387cd9066dc43883"
+        },
+        {
+          "path": "keepassxc-browser/content/fields.js",
+          "bytes": 24786,
+          "sha256": "6d28d039747b9f33531639dad1e8955df6466ed347171c030d5cc51d5af59a36"
+        }
+      ],
+      "patches": [
+        {
+          "patch": "patches/keepassxc-browser/new-password-extract.patch",
+          "base_path": "keepassxc-browser/content/form.js",
+          "adapted": "adapted/keepassxc-browser/form.js",
+          "result_sha256": "b2d630ce23b49498001a16eee0b4cd75daa98f85369ba538cdcbf8892512726d"
+        }
+      ]
+    },
+    {
+      "id": "hackbrowserdata",
+      "repo": "moonD4rk/HackBrowserData",
+      "url": "https://github.com/moonD4rk/HackBrowserData",
+      "revision": "093564a892367e04e9d8c2371d0f5b423604e6ef",
+      "license": "MIT",
+      "note": "Извлечение данных Chromium/Firefox: карты, cookies, ABE",
+      "reference_files": [
+        {
+          "path": "internal/browser/chromium/extract_creditcard.go",
+          "bytes": 1323,
+          "sha256": "dd09692f754de6395a4d287670e50c71ec0bf97cea2c569de04d770fe58c0ccb"
+        },
+        {
+          "path": "internal/browser/chromium/extract_cookie.go",
+          "bytes": 2420,
+          "sha256": "1f9a75afa0c17e4d1aa217e927d568e11b20e42b94a25973674503984ee2fc88"
+        }
+      ]
+    },
+    {
+      "id": "keepassdx",
+      "repo": "kunzisoft/KeePassDX",
+      "url": "https://github.com/kunzisoft/KeePassDX",
+      "revision": "e0500775e1d32b6deced41e5e3bb2ea4738b77c9",
+      "license": "GPL-3.0",
+      "note": "AppOrigin (AndroidApp/AndroidApp Signature), шаблоны записей",
+      "reference_files": [
+        {
+          "path": "database/src/main/java/com/kunzisoft/keepass/model/AppOriginEntryField.kt",
+          "bytes": 6592,
+          "sha256": "b470f860bea2bdde0eef35c442f8daee09318eeb9fb8a55ea5dc0a9bfb24e059"
+        },
+        {
+          "path": "database/src/main/java/com/kunzisoft/keepass/database/element/template/TemplateEngine.kt",
+          "bytes": 9198,
+          "sha256": "e4b23adb218be6627ac5b0fb4ab92b5b327619e71f734aecce5f11253ea40c6d"
+        }
+      ]
+    },
+    {
+      "id": "bitwarden-android",
+      "repo": "bitwarden/android",
+      "url": "https://github.com/bitwarden/android",
+      "revision": "7cec4c3c16176d7390672395d0af1995755addc6",
+      "license": "GPL-3.0",
+      "note": "Режимы сопоставления URL и Health-флаги",
+      "reference_files": [
+        {
+          "path": "app/src/main/kotlin/com/x8bit/bitwarden/data/platform/repository/model/UriMatchType.kt",
+          "bytes": 898,
+          "sha256": "28c2789bc426875cf43cab1e0804cff05c0a8c0af3da7d016d71d014835945d9"
+        }
+      ]
+    },
+    {
+      "id": "bitwarden-clients",
+      "repo": "bitwarden/clients",
+      "url": "https://github.com/bitwarden/clients",
+      "revision": "625c544e50d43e92ac57b0a162b49cd07e67bed5",
+      "license": "GPL-3.0",
+      "note": "Сервер ssh-agent: кадры, RSA SHA-2, EXTENSION",
+      "reference_files": [
+        {
+          "path": "apps/desktop/desktop_native/ssh_agent/src/server/protocol.rs",
+          "bytes": 21434,
+          "sha256": "23c71f5f05022f511c13747e3775fbf6a2ea1ad771f58b6cb55a8e83893b78b1"
+        },
+        {
+          "path": "apps/desktop/desktop_native/ssh_agent/src/server/connection.rs",
+          "bytes": 45567,
+          "sha256": "686e885c6d411ca6c1fcabf4667736f60c8b2b6e73746373f44975bb2f4fe827"
+        }
+      ]
+    },
+    {
+      "id": "proton-pass-common",
+      "repo": "protonpass/proton-pass-common",
+      "url": "https://github.com/protonpass/proton-pass-common",
+      "revision": "c566d8e0efb9b7ba29f715280d1e42c22560ebcc",
+      "license": "GPL-3.0",
+      "note": "Сопоставление URL, генерация/валидация SSH-ключей, scorer",
+      "reference_files": [
+        {
+          "path": "proton-pass-common/src/url_matching.rs",
+          "bytes": 22905,
+          "sha256": "641ecab6de3cdf5e1888958fcff28e42cf33b2ff69aec977d40df9c20b21cdf6"
+        },
+        {
+          "path": "proton-pass-common/src/sshkey.rs",
+          "bytes": 8178,
+          "sha256": "b6ccc2e0eca8e066b03a044473709c5b8ae4e849df56f8fd96529bd31b4f2cf5"
+        }
+      ]
+    },
+    {
+      "id": "paddleocr",
+      "repo": "PaddlePaddle/PaddleOCR",
+      "url": "https://github.com/PaddlePaddle/PaddleOCR",
+      "revision": "5cf92330404ea5860077b488557bdce2268e980e",
+      "license": "Apache-2.0",
+      "note": "Словари и модели PP-OCRv4/v5",
+      "reference_files": [
+        {
+          "path": "ppocr/utils/dict/cyrillic_dict.txt",
+          "bytes": 410,
+          "sha256": "369a82c6c8c479784a5d726448b83b1eafb5fef0a4129a5eaa3929625ddcd132",
+          "target": "android-app/app/src/main/assets/ocr/ppocr_keys_cyrillic.txt"
+        },
+        {
+          "path": "ppocr/utils/dict/latin_dict.txt",
+          "bytes": 468,
+          "sha256": "8e6d4e3629788c35c31f7e530287d6147b549bb7a265bd6708bb281134429e2c",
+          "target": "android-app/app/src/main/assets/ocr/ppocr_keys_latin.txt"
+        },
+        {
+          "path": "deploy/slim/auto_compression/ppocr_keys_v1.txt",
+          "bytes": 26250,
+          "sha256": "a1c84d9bdb9ab29043c58896224d32941783eb821629618416dcb08f12886492"
+        }
+      ]
+    },
+    {
+      "id": "ocrs",
+      "repo": "robertknight/ocrs",
+      "url": "https://github.com/robertknight/ocrs",
+      "revision": "8ac950d941480f7c20b09a6f1bcab3935c80fd19",
+      "license": "Apache-2.0",
+      "note": "Rust OCR на ONNX (резерв Windows)",
+      "reference_files": [
+        {
+          "path": "ocrs/src/lib.rs",
+          "bytes": 27701,
+          "sha256": "41c3ccf9e98aceeac2898796f3bbbc2408182822d7344bddc1149c5f71734879"
+        }
+      ]
+    },
+    {
+      "id": "zxing-cpp",
+      "repo": "zxing-cpp/zxing-cpp",
+      "url": "https://github.com/zxing-cpp/zxing-cpp",
+      "revision": "1c115fb1c7eedc6d51910b3b447f12481eb952bf",
+      "license": "Apache-2.0",
+      "note": "Форматы QR/штрихкодов",
+      "reference_files": [
+        {
+          "path": "core/src/BarcodeFormat.h",
+          "bytes": 12280,
+          "sha256": "ab68889a20cc844b423fe1a492eb78ed1386f5585cd275fe865e8e438abd41ad"
+        }
+      ]
+    },
+    {
+      "id": "cryptomator",
+      "repo": "cryptomator/cryptomator",
+      "url": "https://github.com/cryptomator/cryptomator",
+      "revision": "ba97d53e665087b5164bd1b5eac816a9b17e6e8f",
+      "license": "GPL-3.0",
+      "note": "Recovery key (слова), состояния хранилища",
+      "reference_files": [
+        {
+          "path": "src/main/java/org/cryptomator/ui/recoverykey/RecoveryKeyFactory.java",
+          "bytes": 6015,
+          "sha256": "56f352ed101effc81e80b804a4ecc4efceeb15204c0634f369c347d24b27e68c"
+        },
+        {
+          "path": "src/main/java/org/cryptomator/ui/recoverykey/WordEncoder.java",
+          "bytes": 4289,
+          "sha256": "88b05689051600614ab326db0fdba56ed8858a188d7e2cb1deaa5d2f48f33548"
+        },
+        {
+          "path": "src/main/java/org/cryptomator/common/vaults/VaultState.java",
+          "bytes": 3036,
+          "sha256": "1b5571acc200a0e4f27ef1aa85833ffa423f6eb561679c0f795dff485826224d"
+        }
+      ]
+    },
+    {
+      "id": "ente",
+      "repo": "ente-io/ente",
+      "url": "https://github.com/ente-io/ente",
+      "revision": "ead75596497277c8cbf9e23a62f6930c41feefb4",
+      "license": "AGPL-3.0",
+      "note": "Паттерны: PDF-набор восстановления, пакетное удаление",
+      "reference_files": [
+        {
+          "path": "mobile/apps/photos/lib/services/free_space/deletion_batch_runner.dart",
+          "bytes": 6365,
+          "sha256": "8a36cd6470d9098a68c816dbb292cbca18fc20d0bb2f27aafd078fe771ea060b"
+        }
+      ]
+    },
+    {
+      "id": "iroh",
+      "repo": "n0-computer/iroh",
+      "url": "https://github.com/n0-computer/iroh",
+      "revision": "8c8b4be4f95fda1309dbd78e74f050322cac2b6f",
+      "license": "MIT OR Apache-2.0",
+      "note": "P2P QUIC транспорт (iroh 1.7)",
+      "reference_files": [
+        {
+          "path": "iroh/src/endpoint/presets.rs",
+          "bytes": 6350,
+          "sha256": "52f8eacaa38869ecafa2ea4d37b6fe4fb736bcf13bbcadea264740748a60ef8a"
+        },
+        {
+          "path": "iroh/src/endpoint.rs",
+          "bytes": 174896,
+          "sha256": "c82ebc8fba1d145ae2b7ef3368c5af7018a88730c712d4cb659a6d2a2d240027"
+        },
+        {
+          "path": "iroh/src/lib.rs",
+          "bytes": 13252,
+          "sha256": "22d697668417deb364530e7ba838f1d5c138f0e68a57d6a870b2bf5f7d8729f3"
+        }
+      ]
+    },
+    {
+      "id": "vaultwarden",
+      "repo": "dani-garcia/vaultwarden",
+      "url": "https://github.com/dani-garcia/vaultwarden",
+      "revision": "8c567d959512e6bd6aa7a90a06a1bba93afd5e40",
+      "license": "AGPL-3.0",
+      "note": "SSRF-защита иконок, лимиты Send, emergency access",
+      "reference_files": [
+        {
+          "path": "src/api/icons.rs",
+          "bytes": 31976,
+          "sha256": "fd9f7c0c0bec3d73a2ee1ed4523ae01636214689ddd2e5a314131ceafc02d155"
+        },
+        {
+          "path": "src/db/models/send.rs",
+          "bytes": 18508,
+          "sha256": "8dc86e180025a854b1106a56c737132071bcfe3562d8e405c3736bf826a9d801"
+        },
+        {
+          "path": "src/api/core/sends.rs",
+          "bytes": 24133,
+          "sha256": "811989fd3f1728931e936f74f6011851514a21119d113adfa4f8aa91d06b371c"
+        }
+      ]
+    }
+  ]
+}

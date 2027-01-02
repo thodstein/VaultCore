@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Скачивает ONNX-модели PP-OCRv4 (RapidOCR/PaddleOCR, Apache-2.0) для офлайн-OCR VaultCore (Android).
-    Python не используется: только PowerShell (Invoke-WebRequest + Get-FileHash).
+    Скачивание через PowerShell (Invoke-WebRequest + Get-FileHash).
 
 .DESCRIPTION
     Кладёт проверенные файлы в android-app/app/src/main/assets/ocr/:

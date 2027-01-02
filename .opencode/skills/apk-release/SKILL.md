@@ -13,7 +13,7 @@ description: Release VaultCore via GitHub Actions (release.yml) - signed APK, si
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,
   `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 - Публичный ключ Tauri (`tauri.conf.json → plugins.updater.pubkey`) — не секрет; генерируется
-  `scripts/setup-release-keys.ps1` (PowerShell, 0 Python), бэкап ключей — в `%USERPROFILE%\VaultCore_Release_Secrets_BACKUP\`
+  `scripts/setup-release-keys.ps1` (PowerShell), бэкап ключей — в `%USERPROFILE%\VaultCore_Release_Secrets_BACKUP\`
   (никогда не коммитить; паттерн `*SECRETS_BACKUP*` в policy-guard).
 - Триггер релиза: тег `v*.*.*` (например `v1.0.0-rc.1` или `v1.0.0`) или `workflow_dispatch` с `tag`.
 - `release.yml` собирает:

@@ -173,6 +173,78 @@ pub fn parse_otpauth(uri: &str) -> CoreResult<OtpAuth> {
     })
 }
 
+fn encode_base32(bytes: &[u8]) -> String {
+    base32::encode(base32::Alphabet::Rfc4648 { padding: false }, bytes)
+}
+
+fn kee_pass_algorithm(value: &str) -> OtpAlgorithm {
+    let norm = value.to_ascii_uppercase().replace(['-', '_'], "");
+    if norm.contains("SHA512") {
+        OtpAlgorithm::Sha512
+    } else if norm.contains("SHA256") {
+        OtpAlgorithm::Sha256
+    } else {
+        OtpAlgorithm::Sha1
+    }
+}
+
+/// Синтезировать `otpauth://totp/...` из полей KeePass 2.47+ (`TimeOtp-*`).
+///
+/// Поддерживаются секреты в Base32, Hex, Base64 и открытом тексте; период (`TimeOtp-Period`),
+/// число цифр (`TimeOtp-Length`) и алгоритм (`TimeOtp-Algorithm`, включая XML-dsig URI).
+pub fn otpauth_from_fields(fields: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    let base32_secret = fields
+        .get("TimeOtp-Secret-Base32")
+        .map(|s| {
+            s.chars()
+                .filter(|c| !c.is_whitespace() && *c != '=')
+                .map(|c| c.to_ascii_uppercase())
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty());
+    let secret = if let Some(s) = base32_secret {
+        s
+    } else if let Some(hex) = fields.get("TimeOtp-Secret-Hex") {
+        let cleaned: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+        let bytes = hex::decode(&cleaned).ok()?;
+        encode_base32(&bytes)
+    } else if let Some(b64) = fields.get("TimeOtp-Secret-Base64") {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .ok()?;
+        encode_base32(&bytes)
+    } else {
+        let plain = fields.get("TimeOtp-Secret")?;
+        if plain.is_empty() {
+            return None;
+        }
+        encode_base32(plain.as_bytes())
+    };
+    let period = fields
+        .get("TimeOtp-Period")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(30);
+    let digits = fields
+        .get("TimeOtp-Length")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map(|v| v.clamp(4, 10))
+        .unwrap_or(6);
+    let algorithm = fields
+        .get("TimeOtp-Algorithm")
+        .map(|v| kee_pass_algorithm(v))
+        .unwrap_or(OtpAlgorithm::Sha1);
+    let alg_name = match algorithm {
+        OtpAlgorithm::Sha1 => "SHA1",
+        OtpAlgorithm::Sha256 => "SHA256",
+        OtpAlgorithm::Sha512 => "SHA512",
+    };
+    Some(format!(
+        "otpauth://totp/VaultCore?secret={secret}&digits={digits}&period={period}&algorithm={alg_name}&issuer=KeePass"
+    ))
+}
+
 fn hmac_digest(alg: OtpAlgorithm, key: &[u8], msg: &[u8]) -> CoreResult<Vec<u8>> {
     match alg {
         OtpAlgorithm::Sha1 => {
@@ -421,5 +493,72 @@ mod tests {
         let auth = parse_otpauth("otpauth://totp/GitHub:user?secret=JBSWY3DPEHPK3PXP").unwrap();
         assert_eq!(auth.issuer, "GitHub");
         assert_eq!(auth.label, "GitHub:user");
+    }
+
+    #[test]
+    fn timeotp_fields_synthesize_otpauth_uri() {
+        use std::collections::BTreeMap;
+        // RFC 6238 SHA-1 вектор: secret "12345678901234567890" (Base32), t=59 → 94287082.
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "TimeOtp-Secret-Base32".to_string(),
+            "gezd gnbv gy3t qojq gezd gnbv gy3t qojq".to_string(),
+        );
+        fields.insert("TimeOtp-Period".to_string(), "30".to_string());
+        fields.insert("TimeOtp-Length".to_string(), "8".to_string());
+        let uri = otpauth_from_fields(&fields).unwrap();
+        assert!(uri.contains("digits=8"));
+        assert!(uri.contains("period=30"));
+        assert!(uri.contains("algorithm=SHA1"));
+        let auth = parse_otpauth(&uri).unwrap();
+        assert_eq!(auth.digits, 8);
+        assert_eq!(auth.code_at(59).unwrap(), "94287082");
+
+        // Hex-секрет даёт тот же код.
+        let mut hex_fields = BTreeMap::new();
+        hex_fields.insert(
+            "TimeOtp-Secret-Hex".to_string(),
+            hex::encode_upper(b"12345678901234567890"),
+        );
+        hex_fields.insert("TimeOtp-Length".to_string(), "8".to_string());
+        let hex_uri = otpauth_from_fields(&hex_fields).unwrap();
+        assert_eq!(
+            parse_otpauth(&hex_uri).unwrap().code_at(59).unwrap(),
+            "94287082"
+        );
+
+        // Base64-секрет и алгоритм SHA-256 через XML-dsig URI.
+        let mut b64_fields = BTreeMap::new();
+        use base64::Engine;
+        b64_fields.insert(
+            "TimeOtp-Secret-Base64".to_string(),
+            base64::engine::general_purpose::STANDARD.encode(b"12345678901234567890123456789012"),
+        );
+        b64_fields.insert(
+            "TimeOtp-Algorithm".to_string(),
+            "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256".to_string(),
+        );
+        b64_fields.insert("TimeOtp-Length".to_string(), "8".to_string());
+        let b64_uri = otpauth_from_fields(&b64_fields).unwrap();
+        assert!(b64_uri.contains("algorithm=SHA256"));
+        let b64_auth = parse_otpauth(&b64_uri).unwrap();
+        assert_eq!(b64_auth.algorithm, OtpAlgorithm::Sha256);
+        assert_eq!(b64_auth.code_at(59).unwrap(), "46119246");
+
+        // Открытый секрет и отсутствие полей.
+        let mut plain = BTreeMap::new();
+        plain.insert(
+            "TimeOtp-Secret".to_string(),
+            "12345678901234567890".to_string(),
+        );
+        plain.insert("TimeOtp-Length".to_string(), "8".to_string());
+        assert_eq!(
+            parse_otpauth(&otpauth_from_fields(&plain).unwrap())
+                .unwrap()
+                .code_at(59)
+                .unwrap(),
+            "94287082"
+        );
+        assert!(otpauth_from_fields(&BTreeMap::new()).is_none());
     }
 }

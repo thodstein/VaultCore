@@ -119,6 +119,10 @@ pub struct EntryView {
     pub created: Option<String>,
     pub modified: Option<String>,
     pub history_count: usize,
+    /// Включён ли срок действия записи (`Times/Expires`).
+    pub expires: bool,
+    /// Срок действия записи (`Times/Expiry`), если `expires == true`.
+    pub expiry: Option<String>,
 }
 
 /// Представление группы.
@@ -203,7 +207,12 @@ fn entry_to_view(db: &Database, entry: &Entry, parent_gid: GroupId) -> EntryView
         password: fields.get(F_PASSWORD).cloned().unwrap_or_default(),
         url: fields.get(F_URL).cloned().unwrap_or_default(),
         notes: fields.get(F_NOTES).cloned().unwrap_or_default(),
-        otp: fields.get(F_OTP).cloned().unwrap_or_default(),
+        otp: fields
+            .get(F_OTP)
+            .filter(|v| !v.trim().is_empty())
+            .cloned()
+            .or_else(|| crate::totp::otpauth_from_fields(&fields))
+            .unwrap_or_default(),
         entry_type: fields
             .get(F_TYPE)
             .cloned()
@@ -218,6 +227,12 @@ fn entry_to_view(db: &Database, entry: &Entry, parent_gid: GroupId) -> EntryView
             .as_ref()
             .map(|h| h.get_entries().len())
             .unwrap_or(0),
+        expires: entry.times.expires.unwrap_or(false),
+        expiry: if entry.times.expires.unwrap_or(false) {
+            fmt_dt(Some(entry.times.expiry))
+        } else {
+            None
+        },
     }
 }
 

@@ -10,6 +10,7 @@ pub enum EntryType {
     Document,
     Wifi,
     SshKey,
+    GpgKey,
     Note,
     Passkey,
     MediaVaultConfig,
@@ -23,6 +24,7 @@ impl EntryType {
             EntryType::Document => "document",
             EntryType::Wifi => "wifi",
             EntryType::SshKey => "ssh_key",
+            EntryType::GpgKey => "gpg_key",
             EntryType::Note => "note",
             EntryType::Passkey => "passkey",
             EntryType::MediaVaultConfig => "media_vault_config",
@@ -35,6 +37,7 @@ impl EntryType {
             "document" => EntryType::Document,
             "wifi" => EntryType::Wifi,
             "ssh_key" => EntryType::SshKey,
+            "gpg_key" => EntryType::GpgKey,
             "note" => EntryType::Note,
             "passkey" => EntryType::Passkey,
             "media_vault_config" => EntryType::MediaVaultConfig,
@@ -88,6 +91,12 @@ pub const F_SSH_PRIVATE_KEY: &str = "VaultCore.SSH.PrivateKey";
 pub const F_SSH_PASSPHRASE: &str = "VaultCore.SSH.Passphrase";
 pub const F_SSH_AUTOLOAD: &str = "VaultCore.SSH.AutoLoad";
 
+pub const F_GPG_PUBLIC_KEY: &str = "VaultCore.GPG.PublicKey";
+pub const F_GPG_PRIVATE_KEY: &str = "VaultCore.GPG.PrivateKey";
+pub const F_GPG_PASSPHRASE: &str = "VaultCore.GPG.Passphrase";
+pub const F_GPG_KEYGRIP: &str = "VaultCore.GPG.Keygrip";
+pub const F_GPG_AUTOLOAD: &str = "VaultCore.GPG.AutoLoad";
+
 pub const F_NOTE_SUBTYPE: &str = "VaultCore.Note.SubType";
 pub const F_NOTE_SEED_PHRASE: &str = "VaultCore.Note.SeedPhrase";
 
@@ -110,6 +119,8 @@ pub const PROTECTED_FIELDS: &[&str] = &[
     F_CARD_PIN,
     F_SSH_PRIVATE_KEY,
     F_SSH_PASSPHRASE,
+    F_GPG_PRIVATE_KEY,
+    F_GPG_PASSPHRASE,
     F_NOTE_SEED_PHRASE,
     F_MEDIA_MASTER_KEY,
     F_DOC_NUMBER,
@@ -211,6 +222,8 @@ mod tests {
             F_CARD_PIN,
             F_SSH_PRIVATE_KEY,
             F_SSH_PASSPHRASE,
+            F_GPG_PRIVATE_KEY,
+            F_GPG_PASSPHRASE,
             F_NOTE_SEED_PHRASE,
             F_MEDIA_MASTER_KEY,
         ] {
@@ -218,6 +231,9 @@ mod tests {
         }
         assert!(!is_protected_field(F_TITLE));
         assert!(!is_protected_field(F_USERNAME));
+        assert!(!is_protected_field(F_GPG_KEYGRIP));
+        assert_eq!(EntryType::from_code("gpg_key"), EntryType::GpgKey);
+        assert_eq!(EntryType::GpgKey.as_str(), "gpg_key");
     }
 
     #[test]

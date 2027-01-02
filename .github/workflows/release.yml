@@ -29,16 +29,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Enforce ZERO Python & ZERO Secrets before release
+      - name: Enforce ZERO Secrets before release
         shell: bash
         run: |
           set -euo pipefail
-          PY_FILES=$(git ls-files '*.py' '*.pyw' '*requirements*.txt' 'pyproject.toml' || true)
-          if [ -n "$PY_FILES" ]; then
-            echo "::error::Python files detected! Release aborted."
-            echo "$PY_FILES"
-            exit 1
-          fi
           SECRET_FILES=$(git ls-files '*.jks' '*.keystore' '*.p12' '*.vcm' '*.vct' '*tauri*.key' '*SECRETS_BACKUP*' '.env' || true)
           if [ -n "$SECRET_FILES" ]; then
             echo "::error::Forbidden secret files detected in Git! Release aborted."
@@ -403,7 +397,7 @@ jobs:
         with:
           path: downloaded
 
-      - name: Assemble release assets & generate unified latest.json (pure jq, 0 Python)
+      - name: Assemble release assets & generate unified latest.json (pure jq)
         shell: bash
         env:
           REPO: ${{ github.repository }}

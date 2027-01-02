@@ -64,6 +64,27 @@ pub struct ReuseGroup {
     pub entries: Vec<String>,
 }
 
+/// Оценка здоровья одной записи (0..100) с учётом переиспользования и срока действия.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EntryHealth {
+    pub uuid: String,
+    pub title: String,
+    pub score: u8,
+    pub base_score: u8,
+    pub reuse_count: usize,
+    pub expired: bool,
+    pub expires_in_days: Option<i64>,
+    pub details: Vec<String>,
+}
+
+/// Группа записей с одинаковыми учётными данными (логин + пароль).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DuplicateGroup {
+    pub key: String,
+    pub entries: Vec<String>,
+    pub reason: String,
+}
+
 /// Полный отчёт аудита хранилища.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VaultAuditReport {
@@ -72,6 +93,12 @@ pub struct VaultAuditReport {
     pub reused: Vec<ReuseGroup>,
     pub old: Vec<AuditFinding>,
     pub score: u8,
+    /// Здоровье каждой записи-логина (0..100).
+    pub health: Vec<EntryHealth>,
+    /// Записи с истёкшим сроком действия.
+    pub expired: Vec<AuditFinding>,
+    /// Возможные дубликаты (совпадают логин и пароль).
+    pub duplicates: Vec<DuplicateGroup>,
 }
 
 fn password_fingerprint(password: &str) -> String {
@@ -88,12 +115,33 @@ fn parse_modified(entry: &EntryView) -> Option<NaiveDateTime> {
         .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%SZ").ok())
 }
 
+fn parse_expiry(entry: &EntryView) -> Option<NaiveDateTime> {
+    entry
+        .expiry
+        .as_deref()
+        .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%SZ").ok())
+}
+
+/// Базовое качество пароля 0..100 по оценке zxcvbn 0..4.
+fn base_quality(score: u8) -> u8 {
+    match score {
+        0 => 0,
+        1 => 30,
+        2 => 55,
+        3 => 80,
+        _ => 100,
+    }
+}
+
 /// Аудит всех записей-логинов (тип `login` или без типа, с непустым `Password`).
 pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditReport {
     let mut login_count = 0usize;
     let mut weak = Vec::new();
     let mut old = Vec::new();
+    let mut expired = Vec::new();
     let mut by_fp: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut by_credentials: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut login_entries: Vec<&EntryView> = Vec::new();
     let mut score_sum = 0u32;
 
     for e in entries {
@@ -102,6 +150,7 @@ pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditR
             continue;
         }
         login_count += 1;
+        login_entries.push(e);
         let a = audit_password(&e.password);
         score_sum += a.score as u32;
         if a.is_weak {
@@ -116,11 +165,16 @@ pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditR
             });
         }
         let fp = password_fingerprint(&e.password);
-        by_fp.entry(fp).or_default().push(if e.title.is_empty() {
+        let display = if e.title.is_empty() {
             e.uuid.clone()
         } else {
             e.title.clone()
-        });
+        };
+        by_fp.entry(fp.clone()).or_default().push(display.clone());
+        if !e.username.trim().is_empty() {
+            let key = format!("{}|{}", e.username.trim().to_lowercase(), fp);
+            by_credentials.entry(key).or_default().push(display);
+        }
         if let Some(m) = parse_modified(e) {
             if (now_utc - m).num_days() > 365 {
                 old.push(AuditFinding {
@@ -130,7 +184,22 @@ pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditR
                 });
             }
         }
+        if e.expires {
+            if let Some(exp) = parse_expiry(e) {
+                if exp <= now_utc {
+                    expired.push(AuditFinding {
+                        uuid: e.uuid.clone(),
+                        title: e.title.clone(),
+                        reason: format!("срок действия истёк ({})", exp.format("%Y-%m-%d")),
+                    });
+                }
+            }
+        }
     }
+    let reuse_counts: BTreeMap<String, usize> = by_fp
+        .iter()
+        .map(|(fp, entries)| (fp.clone(), entries.len()))
+        .collect();
     let reused: Vec<ReuseGroup> = by_fp
         .into_iter()
         .filter(|(_, v)| v.len() > 1)
@@ -138,6 +207,60 @@ pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditR
             fingerprint: fp,
             count: entries.len(),
             entries,
+        })
+        .collect();
+
+    // Здоровье записей: база по zxcvbn, штраф за reuse (−15 за каждое повторение, потолок 74),
+    // срок действия (истёк → 0; ≤30 дней → потолок 70 и −2 за каждый день до истечения).
+    let mut health = Vec::with_capacity(login_entries.len());
+    for e in &login_entries {
+        let a = audit_password(&e.password);
+        let base_score = base_quality(a.score);
+        let mut score = base_score;
+        let fp = password_fingerprint(&e.password);
+        let reuse_count = reuse_counts.get(&fp).copied().unwrap_or(1);
+        let mut details = Vec::new();
+        if reuse_count > 1 {
+            score = score.saturating_sub((reuse_count as u8 - 1).saturating_mul(15));
+            score = score.min(74);
+            details.push(format!("пароль используется в {reuse_count} записях"));
+        }
+        let mut expired_flag = false;
+        let mut expires_in_days = None;
+        if e.expires {
+            if let Some(exp) = parse_expiry(e) {
+                let days = (exp - now_utc).num_days();
+                expires_in_days = Some(days);
+                if exp <= now_utc {
+                    expired_flag = true;
+                    score = 0;
+                    details.push("срок действия истёк".to_string());
+                } else if days <= 30 {
+                    score = score.min(70);
+                    score = score.saturating_sub(((30 - days).max(0) as u8).saturating_mul(2));
+                    details.push(format!("истекает через {days} дн."));
+                }
+            }
+        }
+        health.push(EntryHealth {
+            uuid: e.uuid.clone(),
+            title: e.title.clone(),
+            score: score.min(100),
+            base_score,
+            reuse_count,
+            expired: expired_flag,
+            expires_in_days,
+            details,
+        });
+    }
+
+    let duplicates: Vec<DuplicateGroup> = by_credentials
+        .into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(key, entries)| DuplicateGroup {
+            key,
+            entries,
+            reason: "совпадают логин и пароль".to_string(),
         })
         .collect();
 
@@ -162,6 +285,9 @@ pub fn audit_vault(entries: &[EntryView], now_utc: NaiveDateTime) -> VaultAuditR
         reused,
         old,
         score,
+        health,
+        expired,
+        duplicates,
     }
 }
 
@@ -250,6 +376,57 @@ mod tests {
         assert_eq!(report.old[0].title, "B");
         assert!(!report.weak.is_empty());
         assert!(report.score < 100);
+    }
+
+    #[test]
+    fn health_penalizes_reuse_expiry_and_finds_duplicates() {
+        let now =
+            NaiveDateTime::parse_from_str("2026-12-28T00:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+        let strong = "Tr0ub4dor&3-Correct-Horse-Battery-Staple!x9";
+        let mut expired = login("Expired", strong, Some("2026-12-01T00:00:00Z"));
+        expired.expires = true;
+        expired.expiry = Some("2026-12-20T00:00:00Z".into());
+        expired.username = "same-user".into();
+        let mut soon = login("Soon", strong, Some("2026-12-01T00:00:00Z"));
+        soon.expires = true;
+        soon.expiry = Some("2027-01-07T00:00:00Z".into()); // 10 дней
+        soon.username = "other-user".into();
+        let mut dup = login("Dup", strong, Some("2026-12-01T00:00:00Z"));
+        dup.username = "same-user".into();
+        let entries = vec![expired, soon, dup];
+        let report = audit_vault(&entries, now);
+        assert_eq!(report.expired.len(), 1);
+        assert_eq!(report.expired[0].title, "Expired");
+        assert_eq!(report.health.len(), 3);
+        let h_expired = report.health.iter().find(|h| h.title == "Expired").unwrap();
+        assert_eq!(h_expired.score, 0);
+        assert!(h_expired.expired);
+        let h_soon = report.health.iter().find(|h| h.title == "Soon").unwrap();
+        assert!(h_soon.score <= 70);
+        assert_eq!(h_soon.expires_in_days, Some(10));
+        // Переиспользование: 3 записи с одним паролем → штраф и потолок 74.
+        for h in &report.health {
+            assert_eq!(h.reuse_count, 3);
+            assert!(h.score <= 74, "{} score {}", h.title, h.score);
+        }
+        // Дубликаты по (логин, пароль): Expired и Dup имеют одинаковый username.
+        let dup_group = report
+            .duplicates
+            .iter()
+            .find(|g| g.entries.contains(&"Expired".to_string()))
+            .expect("duplicate group for same username+password");
+        assert!(dup_group.entries.contains(&"Dup".to_string()));
+        // Свежий уникальный сильный пароль без срока действия → 100.
+        let fresh = login(
+            "Fresh",
+            "Xk9#mQ2$vL7!pR4@zT8&wN3%",
+            Some("2026-12-20T00:00:00Z"),
+        );
+        let one = audit_vault(&[fresh], now);
+        assert_eq!(one.health[0].score, one.health[0].base_score);
+        assert_eq!(one.health[0].reuse_count, 1);
+        assert!(!one.health[0].expired);
+        assert_eq!(one.health[0].score, 100);
     }
 
     #[test]

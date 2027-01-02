@@ -1,6 +1,7 @@
 //! VaultCore Windows Desktop — Tauri 2 backend.
 //! Прямое подключение `core-rust` (KDBX 4.1, merge, OCR-парсер, Медиа-сейф `.vcm`, sync-протокол).
 
+mod agent_server;
 mod bt_rfcomm;
 mod firefox_nss;
 mod importer;
@@ -51,13 +52,14 @@ struct VaultState {
 
 #[derive(Default)]
 struct AppState {
-    vault: Mutex<Option<VaultState>>,
+    vault: Arc<Mutex<Option<VaultState>>>,
     media: Mutex<Option<Arc<MediaVault>>>,
     loopback: Mutex<Option<loopback::LoopbackServer>>,
     sync_server: Mutex<Option<sync_server::RunningSyncServer>>,
     bt_server: Mutex<Option<bt_rfcomm::BtRfcommServer>>,
     file_watcher: Mutex<Option<FileWatcher>>,
     iroh_node: Mutex<Option<p2p_iroh::RunningIrohNode>>,
+    agents: Mutex<Option<agent_server::AgentServer>>,
     favicons: Mutex<std::collections::HashMap<String, Option<String>>>,
 }
 
@@ -1652,6 +1654,131 @@ fn iroh_sync_vault(
     Err("iroh: не удалось разрешить конфликт за 4 попытки".into())
 }
 
+// ===================== Локальные SSH- и GPG-агенты =====================
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentKeyInfo {
+    comment: String,
+    algorithm: String,
+    detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentsStatus {
+    running: bool,
+    ssh_pipe: Option<String>,
+    gpg_pipe: Option<String>,
+    ssh_keys: Vec<AgentKeyInfo>,
+    gpg_keys: Vec<AgentKeyInfo>,
+}
+
+fn ssh_keys_provider(vault: Arc<Mutex<Option<VaultState>>>) -> agent_server::SshKeysProvider {
+    Arc::new(move || {
+        let Ok(guard) = vault.lock() else {
+            return Vec::new();
+        };
+        let Some(vs) = guard.as_ref() else {
+            return Vec::new();
+        };
+        core_rust::ssh_agent::keys_from_entries(&vs.vault.list_entries())
+    })
+}
+
+fn gpg_keys_provider(vault: Arc<Mutex<Option<VaultState>>>) -> agent_server::GpgKeysProvider {
+    Arc::new(move || {
+        let Ok(guard) = vault.lock() else {
+            return Vec::new();
+        };
+        let Some(vs) = guard.as_ref() else {
+            return Vec::new();
+        };
+        core_rust::gpg_agent::keys_from_entries(&vs.vault.list_entries())
+    })
+}
+
+fn agents_status_inner(state: &tauri::State<'_, AppState>) -> AgentsStatus {
+    let (running, ssh_pipe, gpg_pipe) = match state.agents.lock() {
+        Ok(g) => match g.as_ref() {
+            Some(server) => {
+                let st = server.status();
+                (st.running, st.ssh_pipe, st.gpg_pipe)
+            }
+            None => (false, None, None),
+        },
+        Err(_) => (false, None, None),
+    };
+    let mut ssh_keys = Vec::new();
+    let mut gpg_keys = Vec::new();
+    if let Ok(guard) = state.vault.lock() {
+        if let Some(vs) = guard.as_ref() {
+            for entry in vs.vault.list_entries() {
+                if entry.fields.contains_key(F_SSH_PRIVATE_KEY) {
+                    if let Ok((algorithm, fingerprint)) =
+                        core_rust::ssh_agent::describe_entry(&entry)
+                    {
+                        ssh_keys.push(AgentKeyInfo {
+                            comment: entry.title.clone(),
+                            algorithm,
+                            detail: fingerprint,
+                        });
+                    }
+                }
+                if entry.fields.contains_key(F_GPG_PRIVATE_KEY) {
+                    if let Ok((algorithm, keygrip)) = core_rust::gpg_agent::describe_entry(&entry) {
+                        gpg_keys.push(AgentKeyInfo {
+                            comment: entry.title.clone(),
+                            algorithm,
+                            detail: keygrip,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    AgentsStatus {
+        running,
+        ssh_pipe,
+        gpg_pipe,
+        ssh_keys,
+        gpg_keys,
+    }
+}
+
+#[tauri::command]
+fn agents_status(state: tauri::State<'_, AppState>) -> AgentsStatus {
+    agents_status_inner(&state)
+}
+
+#[tauri::command]
+fn agents_start(state: tauri::State<'_, AppState>) -> CmdResult<AgentsStatus> {
+    let mut guard = state
+        .agents
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    if guard.is_none() {
+        let server = agent_server::start(
+            ssh_keys_provider(state.vault.clone()),
+            gpg_keys_provider(state.vault.clone()),
+        )?;
+        *guard = Some(server);
+    }
+    drop(guard);
+    Ok(agents_status_inner(&state))
+}
+
+#[tauri::command]
+fn agents_stop(state: tauri::State<'_, AppState>) -> CmdResult<AgentsStatus> {
+    let mut guard = state
+        .agents
+        .lock()
+        .map_err(|_| "блокировка состояния".to_string())?;
+    *guard = None;
+    drop(guard);
+    Ok(agents_status_inner(&state))
+}
+
 // ===================== v1.2: Share Once, шаблоны, Emergency Kit, favicons, YubiKey, Change-Password =====================
 
 #[tauri::command]
@@ -1814,23 +1941,20 @@ fn build_emergency_kit_pdf(
     Ok(())
 }
 
+/// Разрешён ли URL как цель загрузки фавиконки: только https и публичный хост.
+fn favicon_target_allowed(parsed: &url::Url) -> bool {
+    parsed.scheme() == "https" && core_rust::domain::url_host_is_public(parsed)
+}
+
 #[tauri::command]
 fn fetch_favicon(state: tauri::State<'_, AppState>, url: String) -> CmdResult<Option<String>> {
     let parsed = url::Url::parse(url.trim()).map_err(|e| format!("URL: {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
+    if !favicon_target_allowed(&parsed) {
         return Ok(None);
     }
     let Some(host) = parsed.host_str() else {
         return Ok(None);
     };
-    if host.eq_ignore_ascii_case("localhost")
-        || parsed
-            .host()
-            .map(|h| matches!(h, url::Host::Ipv4(_) | url::Host::Ipv6(_)))
-            .unwrap_or(true)
-    {
-        return Ok(None);
-    }
     let host = host.to_ascii_lowercase();
     if let Some(cached) = state
         .favicons
@@ -1840,8 +1964,14 @@ fn fetch_favicon(state: tauri::State<'_, AppState>, url: String) -> CmdResult<Op
     {
         return Ok(cached);
     }
+    // DNS-проверка: все адреса хоста должны быть публичными (защита от SSRF/DNS-rebinding).
+    if core_rust::domain::resolve_public_host(&host, 443).is_err() {
+        return Ok(None);
+    }
+    // Редиректы отключены: 3xx не уводит запрос на приватные адреса.
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(4))
+        .redirects(0)
         .build();
     let mut result: Option<String> = None;
     for path in ["/favicon.ico", "/apple-touch-icon.png"] {
@@ -2071,7 +2201,10 @@ pub fn run() {
             iroh_node_info,
             iroh_node_start,
             iroh_node_stop,
-            iroh_sync_vault
+            iroh_sync_vault,
+            agents_status,
+            agents_start,
+            agents_stop
         ])
         .run(tauri::generate_context!())
         .expect("ошибка запуска VaultCore");
@@ -2093,6 +2226,25 @@ mod tests {
             .starts_with("data:image/x-icon;base64,"));
         assert!(favicon_data_url(b"<html>not an icon</html>").is_none());
         assert!(favicon_data_url(&[]).is_none());
+    }
+
+    #[test]
+    fn favicon_target_rejects_private_and_insecure_urls() {
+        let ok = url::Url::parse("https://example.com/favicon.ico").unwrap();
+        assert!(favicon_target_allowed(&ok));
+        for bad in [
+            "http://example.com/favicon.ico",
+            "https://127.0.0.1/favicon.ico",
+            "https://localhost/favicon.ico",
+            "https://10.0.0.1/favicon.ico",
+            "https://[::1]/favicon.ico",
+            "https://[fe80::1]/favicon.ico",
+            "https://printer.local/favicon.ico",
+            "file:///C:/Windows/favicon.ico",
+        ] {
+            let u = url::Url::parse(bad).unwrap();
+            assert!(!favicon_target_allowed(&u), "{bad} must be rejected");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -264,5 +265,56 @@ func TestReadChromiumProfileFromSQLiteShadow(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(dir, "User Data", "Default"))
 	if len(entries) != 1 {
 		t.Fatalf("unexpected extra files left in profile: %v", entries)
+	}
+}
+
+func TestReadChromiumCardsFromWebData(t *testing.T) {
+	dir := t.TempDir()
+	profileDir := filepath.Join(dir, "User Data", "Default")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(profileDir, "Web Data")
+	db, err := openSQLiteWritable(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE credit_cards (name_on_card TEXT, expiration_month INTEGER, expiration_year INTEGER, card_number_encrypted BLOB)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO credit_cards VALUES ('VaultCore Test', 12, 2030, X'')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cards, errs := readChromiumCards(profileDir, "Default", "Google Chrome")
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	if len(cards) != 1 {
+		t.Fatalf("expected 1 card, got %d", len(cards))
+	}
+	c := cards[0]
+	if c.Name != "VaultCore Test" || c.ExpMonth != "12" || c.ExpYear != "2030" || c.DecryptStatus != "skipped_empty" || c.Browser != "Google Chrome" {
+		t.Fatalf("unexpected card: %+v", c)
+	}
+	// Профиль без Web Data не даёт ошибок.
+	if empty, errs2 := readChromiumCards(t.TempDir(), "Default", "Google Chrome"); len(empty) != 0 || len(errs2) != 0 {
+		t.Fatalf("missing Web Data must be silent: cards=%v errs=%v", empty, errs2)
+	}
+	// Расшифровка v10-номера карты тем же ключом, что и пароли Chromium.
+	key := bytes.Repeat([]byte{0x42}, 32)
+	blob := sealV10GCM(t, key, []byte("4111111111111111"))
+	k := &chromiumKeyring{aesKey: key}
+	number, status, derr := k.decrypt(blob, "Google Chrome")
+	if derr != nil || status != "decrypted" || number != "4111111111111111" {
+		t.Fatalf("card decrypt: number=%q status=%q err=%v", number, status, derr)
+	}
+	// v20 без App-Bound ключа честно помечается skipped_app_bound.
+	v20 := append([]byte("v20"), blob[3:]...)
+	k2 := &chromiumKeyring{aesKey: key, appBoundErr: errors.New("нет app-bound ключа")}
+	if _, st, derr := k2.decrypt(v20, "Google Chrome"); st != "skipped_app_bound" || derr == nil {
+		t.Fatalf("expected skipped_app_bound, got status=%q err=%v", st, derr)
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // Version — версия модуля (синхронизируется с тегом релиза в CI).
-const Version = "1.1.0"
+const Version = "1.3.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -127,6 +127,18 @@ func buildOutput(filter map[string]bool, includeSecrets bool, firefoxMasterPassw
 			var errs []string
 			if def.Family == FamilyChromium {
 				recs, errs = readChromiumProfile(filepath.Join(prof, "Login Data"), name, def.Name)
+				cardRecs, cardErrs := readChromiumCards(prof, name, def.Name)
+				errs = append(errs, cardErrs...)
+				for _, c := range cardRecs {
+					if !includeSecrets {
+						c.Number = ""
+						if c.DecryptStatus == "decrypted" {
+							c.DecryptStatus = "redacted"
+						}
+					}
+					res.Cards = append(res.Cards, c)
+					out.TotalCards++
+				}
 			} else {
 				recs, errs = readFirefoxProfile(prof, name, def.Name, firefoxMasterPassword)
 			}
@@ -145,7 +157,7 @@ func buildOutput(filter map[string]bool, includeSecrets bool, firefoxMasterPassw
 				}
 			}
 		}
-		if len(res.Records) == 0 && len(res.Errors) == 0 {
+		if len(res.Records) == 0 && len(res.Cards) == 0 && len(res.Errors) == 0 {
 			continue
 		}
 		out.BrowsersFound++

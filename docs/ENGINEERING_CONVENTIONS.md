@@ -7,7 +7,7 @@
 | Паттерн BodyBuildHealth                                                          | Как применено в VaultCore                                                                                                                                                                           |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Короткий `AGENTS.md` + подробные навыки в `.opencode/skills/<id>/SKILL.md`       | `AGENTS.md` (жёсткие правила) + `.opencode/skills/`: `vaultcore-core`, `sync-protocol`, `ocr-media-vault`, `testing-workflow`, `apk-release`, `professional-quality`, `self-learning`               |
-| Нативная проверка политик без Node/Python (`tools/he-verify` на Rust)            | `policy-guard` в `.github/workflows/ci.yml`: `git ls-files` на Python/секреты; `cargo fmt/clippy/test/audit`; в перспективе `tools/vc-verify` (Rust) для локальных guard-проверок                   |
+| Нативная проверка политик (`policy-guard`)                                        | `policy-guard` в `.github/workflows/ci.yml`: `git ls-files` на секреты; `cargo fmt/clippy/test/audit`; `tools/upstream/sync_upstream.py --check` для служебного манифеста источников                  |
 | Никаких заглушек и «честный» DoD: каждая проверка подтверждается логом/exit code | `professional-quality/SKILL.md`; фикстура `tests/fixtures/test_vault.kdbx` генерируется Rust-утилитой и проверяется интеграционными тестами                                                         |
 | Скилы как документация решений и ловушек (evidence-based)                        | `docs/AGENTS-MEMORY.md` + `.opencode/skills/testing-workflow/SKILL.md` (ловушки Windows/NDK/keepass)                                                                                                |
 | Осторожность с секретами: ключи только в GitHub Secrets, бэкап вне репозитория   | `RELEASING_SECRETS.md`, `scripts/setup-release-keys.ps1`, паттерны `.gitignore` (`*.kdbx` кроме `tests/fixtures`, `*.vcm`, `*.vct`, `*.jks`, `*.key`, `.env*`, `*SECRETS_BACKUP*`) и `policy-guard` |
@@ -18,7 +18,7 @@
 
 ## Специфичные для VaultCore ограничения (усилены относительно BodyBuildHealth)
 
-- **0 Python** в любом виде (включая CI-скрипты и вспомогательные утилиты).
+- **Python разрешён** для служебных скриптов, инструментов и CI/CD (проверяется, что всё работает и покрыто проверками); жёстким правилом остаётся **0 секретов в Git**.
 - **0 секретов** в коде и истории Git; реальные `.kdbx` запрещены вне `tests/fixtures/`.
 - **Zero-Knowledge**: никакой телеметрии, сеть — только по явному действию (синхронизация/обновления).
 - **Zeroize** для ключей/паролей/чанков; `ProtectInMemory="True"` для полей из `KDBX_SCHEMA.md`.

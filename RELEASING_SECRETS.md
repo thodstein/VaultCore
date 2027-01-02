@@ -25,7 +25,7 @@
 
 ---
 
-## 3. Автоматическая настройка за 1 минуту (PowerShell, 0 Python)
+## 3. Автоматическая настройка за 1 минуту (PowerShell)
 
 1. Убедитесь, что установлены **JDK 17/21** (`keytool`) и **GitHub CLI (`gh`)**.
 2. Авторизуйтесь и создайте публичный репозиторий (если ещё не создан):
@@ -63,7 +63,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 Workflow автоматически:
-1. Проверит политику Zero-Python и Zero-Secrets;
+1. Проверит политику Zero-Secrets;
 2. Соберёт `core-rust` через `cargo-ndk` и подпишет `VaultCore-1.0.0-android-universal.apk` постоянным Keystore;
 3. Соберёт и подпишет Windows MSI/NSIS инсталляторы через Tauri 2;
 4. Сформирует единый манифест **`latest.json`** (совместимый с Tauri Updater и Android Updater) и `SHA256SUMS.txt` на чистом `jq` без Python;

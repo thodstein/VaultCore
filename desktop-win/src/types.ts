@@ -63,12 +63,32 @@ export interface AuditFinding {
   reason: string;
 }
 
+export interface EntryHealth {
+  uuid: string;
+  title: string;
+  score: number;
+  base_score: number;
+  reuse_count: number;
+  expired: boolean;
+  expires_in_days: number | null;
+  details: string[];
+}
+
+export interface DuplicateGroup {
+  key: string;
+  entries: string[];
+  reason: string;
+}
+
 export interface AuditReport {
   total_login_entries: number;
   weak: AuditFinding[];
   reused: { fingerprint: string; count: number; entries: string[] }[];
   old: AuditFinding[];
   score: number;
+  health: EntryHealth[];
+  expired: AuditFinding[];
+  duplicates: DuplicateGroup[];
 }
 
 export interface ImportSummary {
@@ -235,6 +255,20 @@ export interface BtServerInfo {
 export interface IrohNodeInfo {
   running: boolean;
   node_id: string;
+}
+
+export interface AgentKeyInfo {
+  comment: string;
+  algorithm: string;
+  detail: string;
+}
+
+export interface AgentsStatus {
+  running: boolean;
+  sshPipe: string | null;
+  gpgPipe: string | null;
+  sshKeys: AgentKeyInfo[];
+  gpgKeys: AgentKeyInfo[];
 }
 
 export type Theme = "light" | "dark" | "amoled";
